@@ -7,33 +7,58 @@
   <meta name="description" content="FXBot demo-first trading control dashboard">
   <title>FXBot — Trading Control</title>
   <link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/app.js"></script>
 </head>
 <body>
   <header class="topbar">
     <a class="brand" href="/" aria-label="FXBot home"><span class="brand-mark">F</span><span>FXBot</span></a>
-    <div class="top-actions"><span class="env-pill">DEMO ONLY</span><span class="connection"><i></i> Broker not connected</span></div>
+    <div class="top-actions"><span class="env-pill">DEMO ONLY</span><span id="header-status" class="connection">Not signed in</span></div>
   </header>
   <main class="shell">
     <section class="welcome">
-      <div><p class="eyebrow">TRADING CONTROL CENTRE</p><h1>Good trading starts with controlled risk.</h1><p class="muted">Monitor the bot, review its decisions and control execution from one place.</p></div>
-      <div class="status-card"><span class="status-dot"></span><div><strong>Setup in progress</strong><small>MT5 demo connection is not configured</small></div></div>
+      <div><p class="eyebrow">TRADING CONTROL CENTRE</p><h1>Good trading starts with controlled risk.</h1><p class="muted">Sign in to save your demo configuration and review your trading setup.</p></div>
+      <div class="status-card"><span class="status-dot"></span><div><strong>Demo environment only</strong><small>Live trading is disabled in this build</small></div></div>
     </section>
-    <section class="metrics" aria-label="Account overview">
-      <article class="metric"><span>Configured demo target</span><strong>₦10,000</strong><small>Virtual starting capital target</small></article>
-      <article class="metric"><span>Account balance</span><strong>—</strong><small>Awaiting broker connection</small></article>
-      <article class="metric"><span>Open positions</span><strong>—</strong><small>No broker data yet</small></article>
-      <article class="metric"><span>Today's P&amp;L</span><strong>—</strong><small>Not yet available</small></article>
+
+    <section id="auth-panel" class="panel auth-panel">
+      <div class="panel-head"><div><p class="eyebrow">ACCOUNT ACCESS</p><h2>Sign in or create your FXBot account</h2></div><span class="tag">Supabase Auth</span></div>
+      <form id="auth-form" class="auth-form">
+        <label>Email address<input id="email" type="email" autocomplete="email" required placeholder="you@example.com"></label>
+        <label>Password<input id="password" type="password" autocomplete="current-password" minlength="8" required placeholder="At least 8 characters"></label>
+        <div class="auth-actions"><button type="submit" id="signin-button">Sign in</button><button type="button" id="signup-button" class="secondary">Create account</button></div>
+        <p id="auth-message" class="form-message" role="status" aria-live="polite">Use your email and a strong password. Email confirmation may be required by the project settings.</p>
+      </form>
     </section>
-    <section class="grid-two">
-      <article class="panel"><div class="panel-head"><div><p class="eyebrow">EXECUTION</p><h2>Trading mode</h2></div><span class="tag">Locked during setup</span></div>
-        <div class="mode-list"><div><strong>Manual</strong><small>You decide when orders are sent</small></div><div><strong>Approval required</strong><small>Bot proposes trades; you approve them</small></div><div><strong>Automatic</strong><small>Bot executes within your risk limits</small></div></div>
-        <p class="notice">Mode switching will become available after the MT5 demo adapter and safety checks are verified.</p>
-      </article>
-      <article class="panel"><div class="panel-head"><div><p class="eyebrow">RISK GUARDRAILS</p><h2>Safety defaults</h2></div><span class="tag green">Demo-first</span></div>
-        <ul class="safety-list"><li><span>Initial risk budget</span><strong>0.25% per trade</strong></li><li><span>Daily loss lockout</span><strong>Enabled by default</strong></li><li><span>Martingale / grid</span><strong>Disabled</strong></li><li><span>Live trading</span><strong>Disabled</strong></li></ul>
-      </article>
+
+    <section id="dashboard" hidden>
+      <div class="user-bar"><div><p class="eyebrow">SIGNED-IN ACCOUNT</p><strong id="user-email"></strong></div><button id="signout-button" class="secondary small-button">Sign out</button></div>
+      <section class="metrics" aria-label="Account overview">
+        <article class="metric"><span>Configured demo target</span><strong>₦10,000</strong><small>Virtual starting capital target</small></article>
+        <article class="metric"><span>Broker account balance</span><strong>—</strong><small>Awaiting MT5 demo connection</small></article>
+        <article class="metric"><span>Open positions</span><strong>—</strong><small>Broker data not connected</small></article>
+        <article class="metric"><span>Today's P&amp;L</span><strong>—</strong><small>Broker data not connected</small></article>
+      </section>
+      <section class="grid-two">
+        <article class="panel">
+          <div class="panel-head"><div><p class="eyebrow">PREFERENCES</p><h2>Trading configuration</h2></div><span class="tag">Saved to Supabase</span></div>
+          <form id="settings-form" class="settings-form">
+            <label>Preferred operating mode<select id="mode"><option value="manual">Manual</option><option value="approval" selected>Approval required</option><option value="automatic">Automatic (demo only)</option></select></label>
+            <label>Risk per trade (%)<input id="risk" type="number" min="0.05" max="1" step="0.05" value="0.25" required></label>
+            <label>Daily loss lockout (%)<input id="daily-loss" type="number" min="0.25" max="5" step="0.25" value="2" required></label>
+            <label>Maximum open positions<input id="max-positions" type="number" min="1" max="5" step="1" value="2" required></label>
+            <div class="notice">These are saved preferences only. Trade execution, mode switching and order controls remain inactive until the MT5 demo adapter and server-side risk checks are implemented.</div>
+            <button type="submit" id="save-settings">Save configuration</button>
+            <p id="settings-message" class="form-message" role="status" aria-live="polite"></p>
+          </form>
+        </article>
+        <article class="panel">
+          <div class="panel-head"><div><p class="eyebrow">RISK GUARDRAILS</p><h2>Current safety posture</h2></div><span class="tag green">Demo-first</span></div>
+          <ul class="safety-list"><li><span>Configured starting balance</span><strong>₦10,000</strong></li><li><span>Initial risk budget</span><strong>0.25% / ₦25</strong></li><li><span>Daily loss lockout</span><strong>Default 2%</strong></li><li><span>Martingale / grid</span><strong>Disabled</strong></li><li><span>Live trading</span><strong>Disabled</strong></li></ul>
+          <p class="notice">If the broker's minimum lot size exceeds the risk budget, the future execution engine must skip the trade rather than increase risk.</p>
+        </article>
+      </section>
+      <section class="panel next-panel"><p class="eyebrow">NEXT MILESTONE</p><h2>Connect the FBS MT5 demo account</h2><p class="muted">The next integration will validate the demo server, account currency, symbol specifications, minimum lot size, spread, margin and stop-loss rules before any order can be proposed.</p></section>
     </section>
-    <section class="panel next-panel"><p class="eyebrow">NEXT MILESTONE</p><h2>Connect the FBS MT5 demo account</h2><p class="muted">The next integration will read broker account specifications, verify the demo server and check whether minimum lot sizes can respect the small risk budget. No order controls will activate before these checks pass.</p></section>
     <footer>FXBot · Demo-first development · Trading involves risk. No returns are guaranteed.</footer>
   </main>
 </body>
