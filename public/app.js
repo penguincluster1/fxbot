@@ -102,12 +102,8 @@ $("signout-button").addEventListener("click", async () => {
   showSession(null);
 });
 
-supabase.auth.onAuthStateChange(async (event, session) => {
+supabase.auth.onAuthStateChange((_event, session) => {
   showSession(session);
-  if (session?.user && event !== "INITIAL_SESSION") {
-    try { await loadSettings(session.user.id); }
-    catch (e) { message(settingsMessage, "Could not load your saved settings: " + e.message, "error"); }
-  }
 });
 
 const { data: { session } } = await supabase.auth.getSession();
