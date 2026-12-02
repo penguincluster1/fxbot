@@ -56,6 +56,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
+      - name: Check out main history for filtered release notes
+        uses: actions/checkout@v6
+        with:
+          ref: main
+          fetch-depth: 0
+
       - name: Download tested build
         uses: actions/download-artifact@v6
         with:
@@ -95,10 +101,38 @@ jobs:
         shell: bash
         run: |
           TAG="v0.1.${GITHUB_RUN_NUMBER}.${GITHUB_RUN_ATTEMPT}"
+          PREVIOUS_TAG="$(git tag --list 'v0.1.*' --sort=-version:refname | head -n 1)"
+          if [[ -n "$PREVIOUS_TAG" ]]; then
+            RANGE="$PREVIOUS_TAG..$GITHUB_SHA"
+          else
+            RANGE="$GITHUB_SHA"
+          fi
+
+          NOTES_FILE="$RUNNER_TEMP/fxbot-release-notes.md"
+          {
+            echo "## FXBot release $TAG"
+            echo
+            echo "Changes below include application and pipeline changes only. Documentation-only commits are excluded."
+            echo
+            FOUND_CHANGE=false
+            while IFS= read -r COMMIT; do
+              CHANGED_FILES="$(git diff-tree --no-commit-id --name-only -r "$COMMIT")"
+              if printf '%s\n' "$CHANGED_FILES" | grep -qvE '(^docs/|\.md$)'; then
+                SUBJECT="$(git show -s --format=%s "$COMMIT")"
+                SHORT_SHA="$(git rev-parse --short "$COMMIT")"
+                echo "- $SUBJECT ($SHORT_SHA)"
+                FOUND_CHANGE=true
+              fi
+            done < <(git rev-list --reverse "$RANGE")
+            if [[ "$FOUND_CHANGE" == "false" ]]; then
+              echo "- FXBot build deployed from main."
+            fi
+          } > "$NOTES_FILE"
+
           gh release create "$TAG" \
             --target "$GITHUB_SHA" \
             --title "FXBot $TAG" \
-            --generate-notes
+            --notes-file "$NOTES_FILE"
 
       - name: Report deployment status
         if: always()
