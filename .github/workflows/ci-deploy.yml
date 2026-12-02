@@ -1,0 +1,119 @@
+name: FXBot CI and Deploy
+
+on:
+  push:
+    branches:
+      - main
+    paths-ignore:
+      - '**/*.md'
+      - 'docs/**'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: fxbot-main-deploy
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Test and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out main
+        uses: actions/checkout@v6
+        with:
+          ref: main
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install locked dependencies
+        run: npm ci
+
+      - name: Run tests
+        run: npm test
+
+      - name: Build application
+        run: npm run build
+
+      - name: Upload production build
+        uses: actions/upload-artifact@v6
+        with:
+          name: fxbot-dist
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  deploy:
+    name: Deploy after successful build
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Download tested build
+        uses: actions/download-artifact@v6
+        with:
+          name: fxbot-dist
+          path: dist/
+
+      - name: Check Cloudflare deployment secrets
+        id: cloudflare-config
+        shell: bash
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [[ -n "$CLOUDFLARE_API_TOKEN" && -n "$CLOUDFLARE_ACCOUNT_ID" ]]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Build passed, but deployment was skipped. Add CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID as GitHub Actions secrets to enable deployment."
+          fi
+
+      - name: Deploy static dashboard to Cloudflare Workers
+        id: deploy
+        if: steps.cloudflare-config.outputs.configured == 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        shell: bash
+        run: |
+          npx --yes cf@1.0.0-rc.7 deploy ./dist \
+            --message "FXBot main ${GITHUB_SHA:0:7}" \
+            --tag "$GITHUB_SHA"
+
+      - name: Create GitHub release notes
+        if: steps.deploy.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          TAG="v0.1.${GITHUB_RUN_NUMBER}.${GITHUB_RUN_ATTEMPT}"
+          gh release create "$TAG" \
+            --target "$GITHUB_SHA" \
+            --title "FXBot $TAG" \
+            --generate-notes
+
+      - name: Report deployment status
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "## FXBot pipeline"
+            echo "- Branch: main"
+            echo "- Commit: $GITHUB_SHA"
+            echo "- Build and tests: passed (deployment job depends on build)"
+            if [[ "${{ steps.cloudflare-config.outputs.configured }}" == "true" ]]; then
+              echo "- Cloudflare deployment: ${{ steps.deploy.outcome }}"
+              echo "- GitHub release: created only after successful deployment"
+            else
+              echo "- Cloudflare deployment: skipped; deployment secrets are not configured"
+              echo "- GitHub release: not created"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
