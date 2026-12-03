@@ -1,0 +1,23 @@
+[Unit]
+Description=FXBot local MT5 telemetry bridge
+After=network.target
+
+[Service]
+Type=simple
+User=fxbot
+Group=fxbot
+WorkingDirectory=/home/fxbot/app
+Environment=FXBOT_BRIDGE_PORT=8788
+Environment=FXBOT_STATUS_FILE=/home/fxbot/data/mt5-status.json
+ExecStart=/usr/bin/python3 /home/fxbot/app/server/bridge.py
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/home/fxbot/data
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+
+[Install]
+WantedBy=multi-user.target
