@@ -3,17 +3,21 @@
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from datetime import datetime, timezone
 from pathlib import Path
+from urllib.request import Request, urlopen
+from urllib.error import URLError, HTTPError
 import json
 import os
 
 HOST = "127.0.0.1"
 PORT = int(os.environ.get("FXBOT_BRIDGE_PORT", "8788"))
 STATUS_FILE = Path(os.environ.get("FXBOT_STATUS_FILE", "/home/fxbot/data/mt5-status.json"))
+SUPABASE_TELEMETRY_URL = os.environ.get("FXBOT_SUPABASE_TELEMETRY_URL", "")
+SUPABASE_INGEST_TOKEN = os.environ.get("FXBOT_SUPABASE_INGEST_TOKEN", "")
 MAX_BODY = 16_384
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "FXBotBridge/0.2"
+    server_version = "FXBotBridge/0.3"
 
     def _send(self, status, payload):
         body = json.dumps(payload, separators=(",", ":")).encode()
@@ -23,6 +27,25 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
         self.wfile.write(body)
+
+    def _forward_to_supabase(self, payload):
+        if not SUPABASE_TELEMETRY_URL or not SUPABASE_INGEST_TOKEN:
+            return
+        request = Request(
+            SUPABASE_TELEMETRY_URL,
+            data=json.dumps(payload, separators=(",", ":")).encode(),
+            headers={"Content-Type": "application/json",
+                     "Authorization": f"Bearer {SUPABASE_INGEST_TOKEN}"},
+            method="POST",
+        )
+        try:
+            with urlopen(request, timeout=8) as response:
+                if 200 <= response.status < 300:
+                    print("Supabase telemetry forwarded successfully", flush=True)
+                else:
+                    print(f"Supabase telemetry returned HTTP {response.status}", flush=True)
+        except (URLError, HTTPError, TimeoutError) as exc:
+            print(f"Supabase telemetry forwarding failed: {exc}", flush=True)
 
     def do_GET(self):
         if self.path == "/health":
@@ -50,7 +73,6 @@ class Handler(BaseHTTPRequestHandler):
                         "server_matches", "terminal_connected", "observed_at"}
             if not required.issubset(payload):
                 return self._send(400, {"error": "missing_fields"})
-            # Keep both demo and exact-server checks strict; report which check failed.
             if payload["is_demo"] is not True:
                 return self._send(403, {"error": "account_not_reported_as_demo"})
             if payload["server"] != "FBS-Demo" or payload["server_matches"] is not True:
@@ -62,6 +84,7 @@ class Handler(BaseHTTPRequestHandler):
             temporary = STATUS_FILE.with_suffix(".tmp")
             temporary.write_text(json.dumps(state, separators=(",", ":")))
             temporary.replace(STATUS_FILE)
+            self._forward_to_supabase(payload)
             return self._send(202, {"accepted": True})
         except (ValueError, TypeError, json.JSONDecodeError):
             return self._send(400, {"error": "invalid_json"})
