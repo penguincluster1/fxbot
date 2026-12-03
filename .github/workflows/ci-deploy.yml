@@ -98,7 +98,9 @@ jobs:
             --tag "$GITHUB_SHA"
 
       - name: Create GitHub release notes
+        id: release
         if: steps.deploy.outcome == 'success'
+        continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
@@ -148,7 +150,7 @@ jobs:
             echo "- Build and tests: passed (deployment job depends on build)"
             if [[ "${{ steps.cloudflare-config.outputs.configured }}" == "true" ]]; then
               echo "- Cloudflare deployment: ${{ steps.deploy.outcome }}"
-              echo "- GitHub release: created only after successful deployment"
+              echo "- GitHub release step: ${{ steps.release.outcome }} (a release-permission failure does not undo a successful deployment)"
             else
               echo "- Cloudflare deployment: skipped; deployment secrets are not configured"
               echo "- GitHub release: not created"
