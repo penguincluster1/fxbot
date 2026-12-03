@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 
-test("dashboard is demo-only and provides Supabase account access", async () => {
+test("dashboard is demo-only, supports Supabase auth and currency-neutral allocation", async () => {
   const html = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
   const app = await readFile(new URL("../public/app.js", import.meta.url), "utf8");
   assert.match(html, /FXBot/);
@@ -10,19 +10,21 @@ test("dashboard is demo-only and provides Supabase account access", async () => 
   assert.match(html, /Create account/);
   assert.match(html, /Awaiting first heartbeat/);
   assert.match(html, /live trading is disabled/i);
+  assert.match(html, /starting-currency/);
+  assert.match(html, /USD — US Dollar/);
   assert.match(app, /sb_publishable_/);
   assert.match(app, /signInWithPassword/);
   assert.match(app, /signUp/);
-  assert.match(app, /bot_settings/);
+  assert.match(app, /starting_balance_amount/);
+  assert.match(app, /starting_balance_currency/);
   assert.match(app, /live_trading_enabled: false/);
 });
 
-test("FBS demo bridge is read-only and validates the exact demo server", async () => {
+test("FBS demo bridge remains read-only and validates the exact demo server", async () => {
   const html = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
   const ea = await readFile(new URL("../mt5/FXBotBridge.mq5", import.meta.url), "utf8");
   const bridge = await readFile(new URL("../server/bridge.py", import.meta.url), "utf8");
   assert.match(html, /FBS-Demo/);
-  assert.match(html, /Awaiting telemetry/);
   assert.match(ea, /FBS-Demo/);
   assert.match(ea, /READ-ONLY mode/);
   assert.doesNotMatch(ea, /OrderSend\s*\(/);
@@ -30,4 +32,11 @@ test("FBS demo bridge is read-only and validates the exact demo server", async (
   assert.match(bridge, /HOST = "127\.0\.0\.1"/);
   assert.match(bridge, /payload\["is_demo"\] is not True/);
   assert.match(bridge, /payload\["server"\] != "FBS-Demo"/);
+});
+
+test("risk engine never enables order execution", async () => {
+  const engine = await readFile(new URL("../server/risk_engine.py", import.meta.url), "utf8");
+  assert.match(engine, /execution_enabled": False/);
+  assert.match(engine, /minimum_lot_exceeds_risk_budget/);
+  assert.match(engine, /allocation_currency_mismatch/);
 });
