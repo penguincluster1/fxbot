@@ -19,7 +19,6 @@
       <div><p class="eyebrow">TRADING CONTROL CENTRE</p><h1>Good trading starts with controlled risk.</h1><p class="muted">Sign in to save your demo configuration and review your trading setup.</p></div>
       <div class="status-card"><span class="status-dot"></span><div><strong>Demo environment only</strong><small>Live trading is disabled in this build</small></div></div>
     </section>
-
     <section id="auth-panel" class="panel auth-panel">
       <div class="panel-head"><div><p class="eyebrow">ACCOUNT ACCESS</p><h2>Sign in or create your FXBot account</h2></div><span class="tag">Supabase Auth</span></div>
       <form id="auth-form" class="auth-form">
@@ -29,24 +28,25 @@
         <p id="auth-message" class="form-message" role="status" aria-live="polite">Use your email and a strong password. Email confirmation may be required by the project settings.</p>
       </form>
     </section>
-
     <section id="dashboard" hidden>
       <div class="user-bar"><div><p class="eyebrow">SIGNED-IN ACCOUNT</p><strong id="user-email"></strong></div><button id="signout-button" class="secondary small-button">Sign out</button></div>
       <section class="metrics" aria-label="Account overview">
-        <article class="metric"><span>Configured demo target</span><strong>₦10,000</strong><small>Virtual starting capital target</small></article>
-        <article class="metric"><span>Broker account balance</span><strong>—</strong><small>Awaiting MT5 demo connection</small></article>
-        <article class="metric"><span>Open positions</span><strong>—</strong><small>Broker data not connected</small></article>
-        <article class="metric"><span>Today's P&amp;L</span><strong>—</strong><small>Broker data not connected</small></article>
+        <article class="metric"><span>Configured demo target</span><strong>₦10,000</strong><small>Separate virtual starting-capital target</small></article>
+        <article class="metric"><span>FBS demo balance</span><strong id="broker-balance">—</strong><small>Live MT5 account currency</small></article>
+        <article class="metric"><span>FBS demo equity</span><strong id="broker-equity">—</strong><small>Latest broker-reported equity</small></article>
+        <article class="metric"><span>Open positions</span><strong id="broker-positions">—</strong><small>Current MT5 position count</small></article>
       </section>
       <section class="panel broker-panel">
-        <div class="panel-head"><div><p class="eyebrow">BROKER CONNECTION</p><h2>FBS MetaTrader 5</h2></div><span class="tag">Connection pending</span></div>
+        <div class="panel-head"><div><p class="eyebrow">BROKER CONNECTION</p><h2>FBS MetaTrader 5</h2></div><span id="broker-status" class="tag">Awaiting first heartbeat</span></div>
         <div class="broker-details">
-          <div><span>Broker</span><strong>FBS</strong></div>
+          <div><span>Broker</span><strong>FBS Markets Inc.</strong></div>
           <div><span>Account environment</span><strong>Demo only</strong></div>
-          <div><span>MT5 server</span><strong>FBS-Demo</strong></div>
-          <div><span>Terminal handshake</span><strong class="pending-text">Not connected</strong></div>
+          <div><span>MT5 server</span><strong id="broker-server">FBS-Demo</strong></div>
+          <div><span>Terminal handshake</span><strong id="broker-handshake" class="pending-text">Awaiting telemetry</strong></div>
+          <div><span>Account</span><strong id="broker-account">—</strong></div>
+          <div><span>Last heartbeat</span><strong id="broker-last-seen">Not received</strong></div>
         </div>
-        <p class="notice">The MT5 terminal is installed on your FXBot server. The secure bridge that reports account status to this dashboard is the next implementation step. No broker password is requested or stored in this page. Do not enter live-account credentials.</p>
+        <p class="notice">Broker balance and equity are shown in the FBS account currency. The ₦10,000 demo target is a separate planning setting. This dashboard is read-only: no order execution or live trading is enabled.</p>
       </section>
       <section class="grid-two">
         <article class="panel">
@@ -67,7 +67,7 @@
           <p class="notice">If the broker's minimum lot size exceeds the risk budget, the future execution engine must skip the trade rather than increase risk.</p>
         </article>
       </section>
-      <section class="panel next-panel"><p class="eyebrow">NEXT MILESTONE</p><h2>Verify the FBS demo connection</h2><p class="muted">Next: deploy the MT5-to-dashboard bridge, verify the account identity and balance, then expose safe demo-only controls. No order execution is enabled yet.</p></section>
+      <section class="panel next-panel"><p class="eyebrow">NEXT MILESTONE</p><h2>Read-only broker telemetry</h2><p class="muted">The dashboard refreshes broker balance, equity, connection status and open positions from Supabase. Order execution remains disabled.</p></section>
     </section>
     <footer>FXBot · Demo-first development · Trading involves risk. No returns are guaranteed.</footer>
   </main>
