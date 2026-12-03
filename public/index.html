@@ -31,7 +31,7 @@
     <section id="dashboard" hidden>
       <div class="user-bar"><div><p class="eyebrow">SIGNED-IN ACCOUNT</p><strong id="user-email"></strong></div><button id="signout-button" class="secondary small-button">Sign out</button></div>
       <section class="metrics" aria-label="Account overview">
-        <article class="metric"><span>Configured demo target</span><strong>₦10,000</strong><small>Separate virtual starting-capital target</small></article>
+        <article class="metric"><span>Configured demo allocation</span><strong id="demo-target">$10.00</strong><small>Risk and margin cap; not broker balance</small></article>
         <article class="metric"><span>FBS demo balance</span><strong id="broker-balance">—</strong><small>Live MT5 account currency</small></article>
         <article class="metric"><span>FBS demo equity</span><strong id="broker-equity">—</strong><small>Latest broker-reported equity</small></article>
         <article class="metric"><span>Open positions</span><strong id="broker-positions">—</strong><small>Current MT5 position count</small></article>
@@ -46,28 +46,30 @@
           <div><span>Account</span><strong id="broker-account">—</strong></div>
           <div><span>Last heartbeat</span><strong id="broker-last-seen">Not received</strong></div>
         </div>
-        <p class="notice">Broker balance and equity are shown in the FBS account currency. The ₦10,000 demo target is a separate planning setting. This dashboard is read-only: no order execution or live trading is enabled.</p>
+        <p class="notice">Broker balance and equity are shown in the FBS account currency. The configured allocation is a separate risk and margin cap. No order execution or live trading is enabled.</p>
       </section>
       <section class="grid-two">
         <article class="panel">
           <div class="panel-head"><div><p class="eyebrow">PREFERENCES</p><h2>Trading configuration</h2></div><span class="tag">Saved to Supabase</span></div>
           <form id="settings-form" class="settings-form">
             <label>Preferred operating mode<select id="mode"><option value="manual">Manual</option><option value="approval" selected>Approval required</option><option value="automatic">Automatic (demo only)</option></select></label>
+            <label>Configured demo allocation<input id="starting-balance" type="number" min="1" max="1000000" step="0.01" value="10" required></label>
+            <label>Allocation currency<select id="starting-currency"><option value="USD" selected>USD — US Dollar</option><option value="NGN">NGN — Nigerian Naira</option><option value="EUR">EUR — Euro</option><option value="GBP">GBP — Pound Sterling</option></select></label>
             <label>Risk per trade (%)<input id="risk" type="number" min="0.05" max="1" step="0.05" value="0.25" required></label>
             <label>Daily loss lockout (%)<input id="daily-loss" type="number" min="0.25" max="5" step="0.25" value="2" required></label>
             <label>Maximum open positions<input id="max-positions" type="number" min="1" max="5" step="1" value="2" required></label>
-            <div class="notice">These are saved preferences only. Trade execution, mode switching and order controls remain inactive until the MT5 demo adapter and server-side risk checks are implemented.</div>
+            <div class="notice">The allocation caps the money used for risk sizing and margin, even when the broker demo balance is larger. Currency conversion is not guessed: mismatched currencies are rejected until a trusted conversion is available.</div>
             <button type="submit" id="save-settings">Save configuration</button>
             <p id="settings-message" class="form-message" role="status" aria-live="polite"></p>
           </form>
         </article>
         <article class="panel">
           <div class="panel-head"><div><p class="eyebrow">RISK GUARDRAILS</p><h2>Current safety posture</h2></div><span class="tag green">Demo-first</span></div>
-          <ul class="safety-list"><li><span>Configured starting balance</span><strong>₦10,000</strong></li><li><span>Initial risk budget</span><strong>0.25% / ₦25</strong></li><li><span>Daily loss lockout</span><strong>Default 2%</strong></li><li><span>Martingale / grid</span><strong>Disabled</strong></li><li><span>Live trading</span><strong>Disabled</strong></li></ul>
-          <p class="notice">If the broker's minimum lot size exceeds the risk budget, the future execution engine must skip the trade rather than increase risk.</p>
+          <ul class="safety-list"><li><span>Configured allocation</span><strong id="guard-allocation">$10.00</strong></li><li><span>Risk budget per trade</span><strong id="risk-budget">0.25% / $0.03</strong></li><li><span>Daily loss lockout</span><strong>Configured limit</strong></li><li><span>Martingale / grid</span><strong>Disabled</strong></li><li><span>Live trading</span><strong>Disabled</strong></li></ul>
+          <p class="notice">If the broker's minimum lot size exceeds the risk budget, the engine must skip the trade rather than increase risk. Margin is also capped by the configured allocation.</p>
         </article>
       </section>
-      <section class="panel next-panel"><p class="eyebrow">NEXT MILESTONE</p><h2>Read-only broker telemetry</h2><p class="muted">The dashboard refreshes broker balance, equity, connection status and open positions from Supabase. Order execution remains disabled.</p></section>
+      <section class="panel next-panel"><p class="eyebrow">NEXT MILESTONE</p><h2>Demo risk engine foundation</h2><p class="muted">Candidate sizing and fail-closed risk checks are being built. The MT5 bridge remains read-only; no orders can be sent yet.</p></section>
     </section>
     <footer>FXBot · Demo-first development · Trading involves risk. No returns are guaranteed.</footer>
   </main>
