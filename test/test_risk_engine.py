@@ -1,5 +1,5 @@
 import unittest
-from risk_engine import evaluate_order_candidate
+from server.risk_engine import evaluate_order_candidate
 
 
 class RiskEngineTests(unittest.TestCase):
