@@ -9,6 +9,7 @@ Group=fxbot
 WorkingDirectory=/home/fxbot/app
 Environment=FXBOT_BRIDGE_PORT=8788
 Environment=FXBOT_STATUS_FILE=/home/fxbot/data/mt5-status.json
+EnvironmentFile=-/etc/fxbot-bridge.env
 ExecStart=/usr/bin/python3 /home/fxbot/app/server/bridge.py
 Restart=on-failure
 RestartSec=3
