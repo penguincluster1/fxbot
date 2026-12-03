@@ -9,6 +9,7 @@ const authPanel = $("auth-panel");
 const dashboard = $("dashboard");
 const authMessage = $("auth-message");
 const settingsMessage = $("settings-message");
+let telemetryTimer = null;
 
 function message(node, text, kind = "") {
   node.textContent = text;
@@ -21,6 +22,10 @@ function showSession(session) {
   dashboard.hidden = !signedIn;
   $("header-status").textContent = signedIn ? "Signed in" : "Not signed in";
   if (signedIn) $("user-email").textContent = session.user.email || "Account";
+  if (!signedIn && telemetryTimer) {
+    clearInterval(telemetryTimer);
+    telemetryTimer = null;
+  }
 }
 
 async function loadSettings(userId) {
@@ -39,6 +44,60 @@ async function loadSettings(userId) {
   $("max-positions").value = data.max_open_positions;
 }
 
+async function loadBrokerTelemetry(userId) {
+  const { data, error } = await supabase.from("broker_connections")
+    .select("account_login,broker_server,broker_company,account_currency,account_balance,account_equity,open_positions,connection_status,terminal_connected,last_heartbeat_at")
+    .eq("user_id", userId).eq("broker", "FBS").eq("platform", "MT5")
+    .order("updated_at", { ascending: false }).limit(1).maybeSingle();
+
+  if (error) {
+    $("broker-status").textContent = "Telemetry unavailable";
+    $("broker-status").className = "tag";
+    $("broker-balance").textContent = "—";
+    $("broker-equity").textContent = "—";
+    $("broker-positions").textContent = "—";
+    $("broker-server").textContent = "FBS-Demo";
+    $("broker-handshake").textContent = "Database read failed";
+    return;
+  }
+
+  if (!data) {
+    $("broker-status").textContent = "Awaiting first heartbeat";
+    $("broker-status").className = "tag";
+    $("broker-balance").textContent = "—";
+    $("broker-equity").textContent = "—";
+    $("broker-positions").textContent = "—";
+    $("broker-server").textContent = "FBS-Demo";
+    $("broker-handshake").textContent = "No telemetry received";
+    return;
+  }
+
+  const lastSeen = data.last_heartbeat_at ? new Date(data.last_heartbeat_at) : null;
+  const fresh = lastSeen && (Date.now() - lastSeen.getTime()) <= 45000;
+  const connected = data.connection_status === "connected" && data.terminal_connected && fresh;
+  const currency = data.account_currency || "";
+  const money = (value) => value == null ? "—" :
+    new Intl.NumberFormat(undefined, { style: "currency", currency: currency || "USD", maximumFractionDigits: 2 }).format(Number(value));
+
+  $("broker-status").textContent = connected ? "Connected · Demo" : "Heartbeat stale / disconnected";
+  $("broker-status").className = connected ? "tag green" : "tag";
+  $("broker-balance").textContent = money(data.account_balance);
+  $("broker-equity").textContent = money(data.account_equity);
+  $("broker-positions").textContent = String(data.open_positions ?? "—");
+  $("broker-server").textContent = data.broker_server || "FBS-Demo";
+  $("broker-handshake").textContent = connected ? "MT5 online" : "MT5 offline or stale";
+  $("broker-account").textContent = data.account_login ? "••••" + String(data.account_login).slice(-4) : "—";
+  $("broker-last-seen").textContent = lastSeen ? lastSeen.toLocaleString() : "Not received";
+}
+
+function startTelemetryPolling(userId) {
+  if (telemetryTimer) clearInterval(telemetryTimer);
+  loadBrokerTelemetry(userId).catch((e) => console.error("Broker telemetry load failed", e));
+  telemetryTimer = setInterval(() => {
+    loadBrokerTelemetry(userId).catch((e) => console.error("Broker telemetry refresh failed", e));
+  }, 15000);
+}
+
 $("auth-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const email = $("email").value.trim();
@@ -51,8 +110,11 @@ $("auth-form").addEventListener("submit", async (event) => {
   $("signup-button").disabled = false;
   if (error) return message(authMessage, error.message, "error");
   showSession(data.session);
-  try { await loadSettings(data.user.id); message(authMessage, "Signed in successfully.", "success"); }
-  catch (e) { message(authMessage, "Signed in, but settings could not load: " + e.message, "error"); }
+  try {
+    await loadSettings(data.user.id);
+    startTelemetryPolling(data.user.id);
+    message(authMessage, "Signed in successfully.", "success");
+  } catch (e) { message(authMessage, "Signed in, but settings could not load: " + e.message, "error"); }
 });
 
 $("signup-button").addEventListener("click", async () => {
@@ -68,8 +130,11 @@ $("signup-button").addEventListener("click", async () => {
     return message(authMessage, "Account created. Check your email to confirm the address, then sign in here.", "success");
   }
   showSession(data.session);
-  try { await loadSettings(data.user.id); message(authMessage, "Account created and demo preferences initialized.", "success"); }
-  catch (e) { message(authMessage, "Account created, but settings initialization failed: " + e.message, "error"); }
+  try {
+    await loadSettings(data.user.id);
+    startTelemetryPolling(data.user.id);
+    message(authMessage, "Account created and demo preferences initialized.", "success");
+  } catch (e) { message(authMessage, "Account created, but settings initialization failed: " + e.message, "error"); }
 });
 
 $("settings-form").addEventListener("submit", async (event) => {
@@ -104,11 +169,14 @@ $("signout-button").addEventListener("click", async () => {
 
 supabase.auth.onAuthStateChange((_event, session) => {
   showSession(session);
+  if (session?.user) startTelemetryPolling(session.user.id);
 });
 
 const { data: { session } } = await supabase.auth.getSession();
 showSession(session);
 if (session?.user) {
-  try { await loadSettings(session.user.id); }
-  catch (e) { message(settingsMessage, "Could not load your saved settings: " + e.message, "error"); }
+  try {
+    await loadSettings(session.user.id);
+    startTelemetryPolling(session.user.id);
+  } catch (e) { message(settingsMessage, "Could not load your saved settings: " + e.message, "error"); }
 }
