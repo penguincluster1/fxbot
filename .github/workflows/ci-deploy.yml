@@ -39,6 +39,9 @@ jobs:
       - name: Run tests
         run: npm test
 
+      - name: Run Python risk-engine tests
+        run: python3 -m unittest discover -s test -p 'test_*.py' -v
+
       - name: Build application
         run: npm run build
 
