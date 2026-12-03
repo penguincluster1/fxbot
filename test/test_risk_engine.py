@@ -17,7 +17,7 @@ class RiskEngineTests(unittest.TestCase):
         }
         self.signal = {
             "symbol": "EURUSD", "side": "buy", "entry_price": 1.1,
-            "stop_loss": 1.099, "take_profit": 1.102,
+            "stop_loss": 1.0999, "take_profit": 1.102,
             "spread_points": 10, "max_spread_points": 25,
             "quote_age_seconds": 1,
         }
@@ -33,10 +33,11 @@ class RiskEngineTests(unittest.TestCase):
         self.assertEqual(result["status"], "risk_check_passed")
         self.assertEqual(result["risk_budget"], 0.1)
         self.assertEqual(result["risk_capital"], 10.0)
+        self.assertEqual(result["volume"], 0.01)
         self.assertFalse(result["execution_enabled"])
 
     def test_rejects_minimum_lot_that_exceeds_risk_budget(self):
-        self.symbol["volume_min"] = 0.1
+        self.signal["stop_loss"] = 1.099
         result = evaluate_order_candidate(self.account, self.settings, self.signal, self.symbol)
         self.assertEqual(result["reason"], "minimum_lot_exceeds_risk_budget")
 
@@ -62,7 +63,7 @@ class RiskEngineTests(unittest.TestCase):
         self.assertEqual(evaluate_order_candidate(self.account, self.settings, self.signal, self.symbol)["reason"], "maximum_open_positions_reached")
 
     def test_rejects_bad_stop_loss_direction(self):
-        self.signal["stop_loss"] = 1.101
+        self.signal["stop_loss"] = 1.1001
         self.assertEqual(evaluate_order_candidate(self.account, self.settings, self.signal, self.symbol)["reason"], "invalid_buy_stop_or_target")
 
     def test_margin_is_capped_by_configured_allocation(self):
