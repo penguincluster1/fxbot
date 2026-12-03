@@ -38,6 +38,16 @@
         <article class="metric"><span>Open positions</span><strong>—</strong><small>Broker data not connected</small></article>
         <article class="metric"><span>Today's P&amp;L</span><strong>—</strong><small>Broker data not connected</small></article>
       </section>
+      <section class="panel broker-panel">
+        <div class="panel-head"><div><p class="eyebrow">BROKER CONNECTION</p><h2>FBS MetaTrader 5</h2></div><span class="tag">Connection pending</span></div>
+        <div class="broker-details">
+          <div><span>Broker</span><strong>FBS</strong></div>
+          <div><span>Account environment</span><strong>Demo only</strong></div>
+          <div><span>MT5 server</span><strong>FBS-Demo</strong></div>
+          <div><span>Terminal handshake</span><strong class="pending-text">Not connected</strong></div>
+        </div>
+        <p class="notice">The MT5 terminal is installed on your FXBot server. The secure bridge that reports account status to this dashboard is the next implementation step. No broker password is requested or stored in this page. Do not enter live-account credentials.</p>
+      </section>
       <section class="grid-two">
         <article class="panel">
           <div class="panel-head"><div><p class="eyebrow">PREFERENCES</p><h2>Trading configuration</h2></div><span class="tag">Saved to Supabase</span></div>
@@ -57,7 +67,7 @@
           <p class="notice">If the broker's minimum lot size exceeds the risk budget, the future execution engine must skip the trade rather than increase risk.</p>
         </article>
       </section>
-      <section class="panel next-panel"><p class="eyebrow">NEXT MILESTONE</p><h2>Connect the FBS MT5 demo account</h2><p class="muted">The next integration will validate the demo server, account currency, symbol specifications, minimum lot size, spread, margin and stop-loss rules before any order can be proposed.</p></section>
+      <section class="panel next-panel"><p class="eyebrow">NEXT MILESTONE</p><h2>Verify the FBS demo connection</h2><p class="muted">Next: deploy the MT5-to-dashboard bridge, verify the account identity and balance, then expose safe demo-only controls. No order execution is enabled yet.</p></section>
     </section>
     <footer>FXBot · Demo-first development · Trading involves risk. No returns are guaranteed.</footer>
   </main>
