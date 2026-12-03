@@ -16,3 +16,18 @@ test("dashboard is demo-only and provides Supabase account access", async () => 
   assert.match(app, /bot_settings/);
   assert.match(app, /live_trading_enabled: false/);
 });
+
+test("FBS demo bridge is read-only and validates the exact demo server", async () => {
+  const html = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
+  const ea = await readFile(new URL("../mt5/FXBotBridge.mq5", import.meta.url), "utf8");
+  const bridge = await readFile(new URL("../server/bridge.py", import.meta.url), "utf8");
+  assert.match(html, /FBS-Demo/);
+  assert.match(html, /Connection pending/);
+  assert.match(ea, /FBS-Demo/);
+  assert.match(ea, /READ-ONLY mode/);
+  assert.doesNotMatch(ea, /OrderSend\s*\(/);
+  assert.match(ea, /127\.0\.0\.1:8788/);
+  assert.match(bridge, /HOST = "127\.0\.0\.1"/);
+  assert.match(bridge, /payload\["is_demo"\] is not True/);
+  assert.match(bridge, /payload\["server"\] != "FBS-Demo"/);
+});
