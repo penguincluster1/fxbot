@@ -16,6 +16,22 @@ function message(node, text, kind = "") {
   node.className = "form-message" + (kind ? " " + kind : "");
 }
 
+function money(value, currency) {
+  return new Intl.NumberFormat(undefined, {
+    style: "currency", currency, maximumFractionDigits: 2
+  }).format(Number(value));
+}
+
+function updateAllocationDisplay() {
+  const amount = Number($("starting-balance").value);
+  const currency = $("starting-currency").value;
+  const risk = Number($("risk").value);
+  if (!Number.isFinite(amount) || amount <= 0 || !Number.isFinite(risk)) return;
+  $("demo-target").textContent = money(amount, currency);
+  $("guard-allocation").textContent = money(amount, currency);
+  $("risk-budget").textContent = `${risk}% / ${money(amount * risk / 100, currency)}`;
+}
+
 function showSession(session) {
   const signedIn = Boolean(session?.user);
   authPanel.hidden = signedIn;
@@ -30,7 +46,7 @@ function showSession(session) {
 
 async function loadSettings(userId) {
   const { data, error } = await supabase.from("bot_settings")
-    .select("mode,risk_per_trade_pct,daily_loss_limit_pct,max_open_positions,starting_balance_ngn,live_trading_enabled")
+    .select("mode,risk_per_trade_pct,daily_loss_limit_pct,max_open_positions,starting_balance_amount,starting_balance_currency,live_trading_enabled")
     .eq("user_id", userId).maybeSingle();
   if (error) throw error;
   if (!data) {
@@ -42,6 +58,9 @@ async function loadSettings(userId) {
   $("risk").value = Number(data.risk_per_trade_pct);
   $("daily-loss").value = Number(data.daily_loss_limit_pct);
   $("max-positions").value = data.max_open_positions;
+  $("starting-balance").value = Number(data.starting_balance_amount);
+  $("starting-currency").value = data.starting_balance_currency || "USD";
+  updateAllocationDisplay();
 }
 
 async function loadBrokerTelemetry(userId) {
@@ -76,13 +95,12 @@ async function loadBrokerTelemetry(userId) {
   const fresh = lastSeen && (Date.now() - lastSeen.getTime()) <= 45000;
   const connected = data.connection_status === "connected" && data.terminal_connected && fresh;
   const currency = data.account_currency || "";
-  const money = (value) => value == null ? "—" :
-    new Intl.NumberFormat(undefined, { style: "currency", currency: currency || "USD", maximumFractionDigits: 2 }).format(Number(value));
+  const brokerMoney = (value) => value == null ? "—" : money(value, currency || "USD");
 
   $("broker-status").textContent = connected ? "Connected · Demo" : "Heartbeat stale / disconnected";
   $("broker-status").className = connected ? "tag green" : "tag";
-  $("broker-balance").textContent = money(data.account_balance);
-  $("broker-equity").textContent = money(data.account_equity);
+  $("broker-balance").textContent = brokerMoney(data.account_balance);
+  $("broker-equity").textContent = brokerMoney(data.account_equity);
   $("broker-positions").textContent = String(data.open_positions ?? "—");
   $("broker-server").textContent = data.broker_server || "FBS-Demo";
   $("broker-handshake").textContent = connected ? "MT5 online" : "MT5 offline or stale";
@@ -145,21 +163,31 @@ $("settings-form").addEventListener("submit", async (event) => {
   const risk = Number($("risk").value);
   const dailyLoss = Number($("daily-loss").value);
   const maxPositions = Number($("max-positions").value);
-  if (!(risk > 0 && risk <= 1) || !(dailyLoss > 0 && dailyLoss <= 5) || !(maxPositions >= 1 && maxPositions <= 5 && Number.isInteger(maxPositions))) {
-    return message(settingsMessage, "Check the allowed risk, daily loss and position limits.", "error");
+  const allocation = Number($("starting-balance").value);
+  const currency = $("starting-currency").value;
+  if (!(allocation > 0 && allocation <= 1000000) || !/^[A-Z]{3}$/.test(currency) ||
+      !(risk > 0 && risk <= 1) || !(dailyLoss > 0 && dailyLoss <= 5) ||
+      !(maxPositions >= 1 && maxPositions <= 5 && Number.isInteger(maxPositions))) {
+    return message(settingsMessage, "Check the allocation, currency, risk, daily loss and position limits.", "error");
   }
   $("save-settings").disabled = true;
   message(settingsMessage, "Saving…");
   const { error } = await supabase.from("bot_settings").upsert({
     user_id: user.id, mode, risk_per_trade_pct: risk,
     daily_loss_limit_pct: dailyLoss, max_open_positions: maxPositions,
+    starting_balance_amount: allocation, starting_balance_currency: currency,
     auto_trading_enabled: mode === "automatic", live_trading_enabled: false,
-    environment: "demo", starting_balance_ngn: 10000, updated_at: new Date().toISOString()
+    environment: "demo", updated_at: new Date().toISOString()
   });
   $("save-settings").disabled = false;
   if (error) return message(settingsMessage, error.message, "error");
-  message(settingsMessage, "Configuration saved. These settings do not activate trade execution.", "success");
+  updateAllocationDisplay();
+  message(settingsMessage, "Configuration saved. The allocation caps future demo risk; it is not your broker balance.", "success");
 });
+
+$("starting-balance").addEventListener("input", updateAllocationDisplay);
+$("starting-currency").addEventListener("change", updateAllocationDisplay);
+$("risk").addEventListener("input", updateAllocationDisplay);
 
 $("signout-button").addEventListener("click", async () => {
   const { error } = await supabase.auth.signOut();
