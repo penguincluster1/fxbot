@@ -13,7 +13,7 @@ MAX_BODY = 16_384
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "FXBotBridge/0.1"
+    server_version = "FXBotBridge/0.2"
 
     def _send(self, status, payload):
         body = json.dumps(payload, separators=(",", ":")).encode()
@@ -32,7 +32,7 @@ class Handler(BaseHTTPRequestHandler):
                 state = json.loads(STATUS_FILE.read_text())
             except (OSError, json.JSONDecodeError):
                 return self._send(200, {"connected": False, "reason": "No MT5 heartbeat received"})
-            age = (datetime.now(timezone.utc).timestamp() - state.get("received_at_epoch", 0))
+            age = datetime.now(timezone.utc).timestamp() - state.get("received_at_epoch", 0)
             state["connected"] = age <= 45 and state.get("terminal_connected") is True
             state["heartbeat_age_seconds"] = max(0, int(age))
             return self._send(200, state)
@@ -50,11 +50,11 @@ class Handler(BaseHTTPRequestHandler):
                         "server_matches", "terminal_connected", "observed_at"}
             if not required.issubset(payload):
                 return self._send(400, {"error": "missing_fields"})
-            # Accept telemetry only for the expected FBS demo environment.
-            if payload["is_demo"] is not True or payload["server"] != "FBS-Demo":
-                return self._send(403, {"error": "demo_server_validation_failed"})
-            if payload["server_matches"] is not True:
-                return self._send(403, {"error": "server_mismatch"})
+            # Keep both demo and exact-server checks strict; report which check failed.
+            if payload["is_demo"] is not True:
+                return self._send(403, {"error": "account_not_reported_as_demo"})
+            if payload["server"] != "FBS-Demo" or payload["server_matches"] is not True:
+                return self._send(403, {"error": "expected_server_FBS-Demo"})
             state = dict(payload)
             state["received_at"] = datetime.now(timezone.utc).isoformat()
             state["received_at_epoch"] = datetime.now(timezone.utc).timestamp()
