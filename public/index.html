@@ -55,17 +55,23 @@
             <label>Preferred operating mode<select id="mode"><option value="manual">Manual</option><option value="approval" selected>Approval required</option><option value="automatic">Automatic (demo only)</option></select></label>
             <label>Configured demo allocation<input id="starting-balance" type="number" min="1" max="1000000" step="0.01" value="10" required></label>
             <label>Allocation currency<select id="starting-currency"><option value="USD" selected>USD — US Dollar</option><option value="NGN">NGN — Nigerian Naira</option><option value="EUR">EUR — Euro</option><option value="GBP">GBP — Pound Sterling</option></select></label>
-            <label>Risk per trade (%)<input id="risk" type="number" min="0.05" max="1" step="0.05" value="0.25" required></label>
-            <label>Daily loss lockout (%)<input id="daily-loss" type="number" min="0.25" max="5" step="0.25" value="2" required></label>
-            <label>Maximum open positions<input id="max-positions" type="number" min="1" max="5" step="1" value="2" required></label>
-            <div class="notice">The allocation caps the money used for risk sizing and margin, even when the broker demo balance is larger. Currency conversion is not guessed: mismatched currencies are rejected until a trusted conversion is available.</div>
+            <label>Risk per trade (%)<input id="risk" type="number" min="0.05" max="5" step="0.05" value="1" required><small>Allowed range: 0.05%–5% per trade.</small></label>
+            <div class="setting-control">
+              <label>Daily loss lockout (%)<input id="daily-loss" type="number" min="0.25" max="20" step="0.05" value="4" required></label>
+              <label class="auto-toggle"><input id="daily-loss-auto" type="checkbox" checked> Auto</label>
+            </div>
+            <div class="setting-control">
+              <label>Maximum open positions<input id="max-positions" type="number" min="1" max="5" step="1" value="4" required></label>
+              <label class="auto-toggle"><input id="max-positions-auto" type="checkbox" checked> Auto</label>
+            </div>
+            <div class="notice">Auto rules: daily loss = 4× per-trade risk (minimum 2%, maximum 20%); maximum positions = daily loss ÷ per-trade risk, capped at 5. Uncheck Auto to enter your own limit. Changing risk recalculates every limit still in Auto mode. The allocation caps money used for risk sizing and margin; currency mismatches are rejected until trusted conversion is available.</div>
             <button type="submit" id="save-settings">Save configuration</button>
             <p id="settings-message" class="form-message" role="status" aria-live="polite"></p>
           </form>
         </article>
         <article class="panel">
           <div class="panel-head"><div><p class="eyebrow">RISK GUARDRAILS</p><h2>Current safety posture</h2></div><span class="tag green">Demo-first</span></div>
-          <ul class="safety-list"><li><span>Configured allocation</span><strong id="guard-allocation">$10.00</strong></li><li><span>Risk budget per trade</span><strong id="risk-budget">0.25% / $0.03</strong></li><li><span>Daily loss lockout</span><strong>Configured limit</strong></li><li><span>Martingale / grid</span><strong>Disabled</strong></li><li><span>Live trading</span><strong>Disabled</strong></li></ul>
+          <ul class="safety-list"><li><span>Configured allocation</span><strong id="guard-allocation">$10.00</strong></li><li><span>Risk budget per trade</span><strong id="risk-budget">0.25% / $0.03</strong></li><li><span>Daily loss lockout</span><strong id="guard-daily-loss">4%</strong></li><li><span>Maximum open positions</span><strong id="guard-max-positions">4</strong></li><li><span>Martingale / grid</span><strong>Disabled</strong></li><li><span>Live trading</span><strong>Disabled</strong></li></ul>
           <p class="notice">If the broker's minimum lot size exceeds the risk budget, the engine must skip the trade rather than increase risk. Margin is also capped by the configured allocation.</p>
         </article>
       </section>
