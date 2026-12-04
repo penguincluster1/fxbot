@@ -6,6 +6,8 @@ input string BridgeBaseUrl = "http://127.0.0.1:8788";
 input int HeartbeatSeconds = 15;
 input int MarketSeconds = 5;
 input int MaxSymbolsPerBatch = 12;
+int g_market_selected=0, g_market_valid=0, g_market_result=0, g_market_error=0, g_market_bytes=0;
+long g_market_diag_time=0;
 
 string JsonEscape(const string value)
 {
@@ -65,6 +67,7 @@ bool PostJson(const string path,const string payload)
    ResetLastError();
    int code=WebRequest("POST",BridgeBaseUrl+path,headers,7000,data,result,result_headers);
    int request_error=GetLastError();
+   if(path=="/mt5/market"){ g_market_result=code; g_market_error=request_error; g_market_bytes=ArraySize(data); g_market_diag_time=TimeGMT(); }
    PrintFormat("FXBot telemetry %s request diagnostics: chars=%d bytes=%d copied=%d result=%d error=%d",
                path,StringLen(payload),ArraySize(data),copied,code,request_error);
    if(code<200 || code>=300)
@@ -88,6 +91,7 @@ void SendHeartbeat()
       JsonEscape(AccountInfoString(ACCOUNT_CURRENCY)),AccountInfoDouble(ACCOUNT_BALANCE),
       AccountInfoDouble(ACCOUNT_EQUITY),PositionsTotal(),demo?"true":"false",
       expected?"true":"false",TerminalInfoInteger(TERMINAL_CONNECTED)?"true":"false",TimeGMT());
+   StringReplace(payload,"}",StringFormat(",\"market_diagnostic\":{\"selected\":%d,\"valid\":%d,\"result\":%d,\"error\":%d,\"bytes\":%d,\"observed_at\":%I64d}}",g_market_selected,g_market_valid,g_market_result,g_market_error,g_market_bytes,g_market_diag_time));
    PostJson("/mt5/heartbeat",payload);
 }
 
@@ -95,6 +99,7 @@ void SendMarketBatch()
 {
    if(!IsExpectedDemo() || !TerminalInfoInteger(TERMINAL_CONNECTED)) return;
    int total=SymbolsTotal(true);
+   g_market_selected=total; g_market_valid=0; g_market_result=0; g_market_error=0; g_market_bytes=0; g_market_diag_time=TimeGMT();
    int count=MathMin(total,MathMax(1,MathMin(MaxSymbolsPerBatch,12)));
    string items="";
    int added=0;
@@ -123,6 +128,7 @@ void SendMarketBatch()
          (int)SymbolInfoInteger(symbol,SYMBOL_TRADE_STOPS_LEVEL),(int)trade_mode,margin);
       added++;
    }
+   g_market_valid=added;
    PrintFormat("FXBot market batch prepared: selected=%d valid=%d",total,added);
    if(added==0) return;
    string payload=StringFormat(
