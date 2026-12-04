@@ -91,6 +91,7 @@ test("telemetry bridge exposes downstream HTTP validation details and handles ca
   assert.match(bridge, /type=\{payload\.get\('type'/);
   assert.match(edge, /typeof c\.candle_open===\"number\"/);
   assert.match(edge, /c\.candle_open\*1000/);
-  assert.match(edge, /new Date\(candleOpenMs\)\.toISOString\(\)/);
+  assert.match(edge, /Math\.floor\(candleOpenMs\/300000\)\*300000/);
+  assert.match(edge, /new Date\(normalizedCandleOpenMs\)\.toISOString\(\)/);
   assert.match(edge, /invalid_candle_open/);
 });
