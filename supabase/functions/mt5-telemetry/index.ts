@@ -43,7 +43,8 @@ Deno.serve(async(req:Request)=>{
       if(!Number.isFinite(candleOpenMs)||candleOpenMs<946684800000||candleOpenMs>Date.now()+300000) return json(400,{error:"invalid_candle_open"});
       const o=Number(c.open),h=Number(c.high),l=Number(c.low),cl=Number(c.close);
       if(o<=0||h<=0||l<=0||cl<=0||h<Math.max(o,cl,l)||l>Math.min(o,cl,h)||Number(c.tick_volume)<0||Number(c.spread_points)<0) return json(400,{error:"invalid_candle_ohlc"});
-      rows.push({user_id:userId,symbol:c.symbol,timeframe:"M5",candle_open:new Date(candleOpenMs).toISOString(),open:o,high:h,low:l,close:cl,tick_volume:Math.trunc(Number(c.tick_volume)),spread_points:Math.trunc(Number(c.spread_points)),captured_at:new Date().toISOString()});
+      const normalizedCandleOpenMs=Math.floor(candleOpenMs/300000)*300000;
+      rows.push({user_id:userId,symbol:c.symbol,timeframe:"M5",candle_open:new Date(normalizedCandleOpenMs).toISOString(),open:o,high:h,low:l,close:cl,tick_volume:Math.trunc(Number(c.tick_volume)),spread_points:Math.trunc(Number(c.spread_points)),captured_at:new Date().toISOString()});
     }
     const res=await fetch(`${base}/rest/v1/market_candles?on_conflict=user_id,symbol,timeframe,candle_open`,{method:"POST",headers:{"Content-Type":"application/json","apikey":key,"Authorization":`Bearer ${key}`,"Prefer":"resolution=merge-duplicates,return=minimal"},body:JSON.stringify(rows)});
     if(!res.ok){console.error("market candle upsert failed",res.status,(await res.text()).slice(0,400));return json(502,{error:"market_candle_write_failed"});}
