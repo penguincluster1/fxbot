@@ -11,6 +11,7 @@ const authMessage = $("auth-message");
 const settingsMessage = $("settings-message");
 let telemetryTimer = null;
 let marketTimer = null;
+let candleTimer = null;
 
 function message(node, text, kind = "") {
   node.textContent = text;
@@ -69,8 +70,10 @@ function showSession(session) {
   if (!signedIn) {
     if (telemetryTimer) clearInterval(telemetryTimer);
     if (marketTimer) clearInterval(marketTimer);
+    if (candleTimer) clearInterval(candleTimer);
     telemetryTimer = null;
     marketTimer = null;
+    candleTimer = null;
   }
 }
 
@@ -175,6 +178,41 @@ async function loadMarketSnapshots(userId) {
   }
 }
 
+async function loadCandleCoverage(userId) {
+  const body = $("candle-coverage-rows");
+  if (!body) return;
+  const { data, error } = await supabase.from("market_candles")
+    .select("symbol,candle_open")
+    .eq("user_id", userId)
+    .eq("timeframe", "M5")
+    .order("candle_open", { ascending: true })
+    .limit(1000);
+  body.replaceChildren();
+  if (error) {
+    $("candle-coverage-status").textContent = "Candle feed unavailable";
+    const tr=document.createElement("tr"), td=document.createElement("td");
+    td.colSpan=4; td.textContent="Waiting for the MT5 bridge and EA candle update."; tr.append(td); body.append(tr);
+    return;
+  }
+  const grouped = new Map();
+  for (const item of data || []) {
+    if (!grouped.has(item.symbol)) grouped.set(item.symbol, []);
+    grouped.get(item.symbol).push(item.candle_open);
+  }
+  $("candle-coverage-status").textContent = (data?.length || 0) + " candles received (latest 1,000)";
+  if (!data?.length) {
+    const tr=document.createElement("tr"), td=document.createElement("td");
+    td.colSpan=4; td.textContent="No historical candles yet. Install the updated read-only MT5 EA and bridge to begin collection."; tr.append(td); body.append(tr);
+    return;
+  }
+  for (const [symbol, times] of [...grouped.entries()].sort((a,b)=>a[0].localeCompare(b[0]))) {
+    const tr=document.createElement("tr");
+    const values=[symbol,String(times.length),new Date(times[0]).toLocaleString(),new Date(times[times.length-1]).toLocaleString()];
+    for(const value of values){const td=document.createElement("td");td.textContent=value;tr.append(td);}
+    body.append(tr);
+  }
+}
+
 function renderPairRecommendations(snapshots) {
   const body = $("pair-recommendation-rows");
   if (!body) return;
@@ -226,6 +264,9 @@ function startMarketPolling(userId) {
   if (marketTimer) clearInterval(marketTimer);
   loadMarketSnapshots(userId).catch(e=>console.error("Market snapshot load failed",e));
   marketTimer=setInterval(()=>loadMarketSnapshots(userId).catch(e=>console.error("Market snapshot refresh failed",e)),15000);
+  loadCandleCoverage(userId).catch(e=>console.error("Candle coverage load failed",e));
+  if (candleTimer) clearInterval(candleTimer);
+  candleTimer=setInterval(()=>loadCandleCoverage(userId).catch(e=>console.error("Candle coverage refresh failed",e)),60000);
 }
 
 function startTelemetryPolling(userId) {
