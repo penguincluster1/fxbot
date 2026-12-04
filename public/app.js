@@ -66,9 +66,11 @@ function showSession(session) {
   dashboard.hidden = !signedIn;
   $("header-status").textContent = signedIn ? "Signed in" : "Not signed in";
   if (signedIn) $("user-email").textContent = session.user.email || "Account";
-  if (!signedIn && telemetryTimer) {
-    clearInterval(telemetryTimer);
+  if (!signedIn) {
+    if (telemetryTimer) clearInterval(telemetryTimer);
+    if (marketTimer) clearInterval(marketTimer);
     telemetryTimer = null;
+    marketTimer = null;
   }
 }
 
@@ -183,6 +185,7 @@ function startTelemetryPolling(userId) {
   telemetryTimer = setInterval(() => {
     loadBrokerTelemetry(userId).catch((e) => console.error("Broker telemetry refresh failed", e));
   }, 15000);
+  startMarketPolling(userId);
 }
 
 $("auth-form").addEventListener("submit", async (event) => {
