@@ -1,5 +1,5 @@
 #property strict
-#property version   "0.101"
+#property version   "0.102"
 #property description "FXBot read-only MT5 telemetry. Publishes demo heartbeat and Market Watch quotes/specifications; never trades."
 
 input string BridgeBaseUrl = "http://127.0.0.1:8788";
@@ -31,6 +31,7 @@ int OnInit()
    Print("FXBot telemetry started READ-ONLY. No trade functions are present.");
    SendHeartbeat();
    SendMarketBatch();
+   SendCandleBatch();
    return INIT_SUCCEEDED;
 }
 void OnDeinit(const int reason){ EventKillTimer(); }
@@ -38,10 +39,16 @@ void OnTimer()
 {
    SendHeartbeat();
    static datetime last_market=0;
+   static datetime last_candle=0;
    if(TimeLocal()-last_market>=MathMax(5,MarketSeconds))
    {
       SendMarketBatch();
       last_market=TimeLocal();
+   }
+   if(TimeLocal()-last_candle>=60)
+   {
+      SendCandleBatch();
+      last_candle=TimeLocal();
    }
 }
 
@@ -93,6 +100,47 @@ void SendHeartbeat()
       expected?"true":"false",TerminalInfoInteger(TERMINAL_CONNECTED)?"true":"false",TimeGMT());
    payload=StringSubstr(payload,0,StringLen(payload)-1)+StringFormat(",\"market_diagnostic\":{\"selected\":%d,\"valid\":%d,\"result\":%d,\"error\":%d,\"bytes\":%d,\"observed_at\":%I64d}}",g_market_selected,g_market_valid,g_market_result,g_market_error,g_market_bytes,g_market_diag_time);
    PostJson("/mt5/heartbeat",payload);
+}
+
+
+bool IsSupportedFxSymbol(const string symbol)
+{
+   string supported[]={"EURUSD","GBPUSD","USDJPY","USDCHF","AUDUSD","NZDUSD","USDCAD","USDCNH","USDSEK"};
+   for(int i=0;i<ArraySize(supported);i++) if(symbol==supported[i]) return true;
+   return false;
+}
+
+void SendCandleBatch()
+{
+   if(!IsExpectedDemo() || !TerminalInfoInteger(TERMINAL_CONNECTED)) return;
+   int server_offset=(int)(TimeCurrent()-TimeGMT());
+   string items="";
+   int added=0;
+   int total=SymbolsTotal(true);
+   for(int i=0;i<total && added<24;i++)
+   {
+      string symbol=SymbolName(i,true);
+      if(!IsSupportedFxSymbol(symbol)) continue;
+      MqlRates rates[];
+      ArraySetAsSeries(rates,false);
+      int copied=CopyRates(symbol,PERIOD_M5,1,2,rates);
+      if(copied!=2) continue;
+      for(int j=0;j<copied && added<24;j++)
+      {
+         if(rates[j].time<=0 || rates[j].open<=0 || rates[j].high<=0 || rates[j].low<=0 || rates[j].close<=0) continue;
+         if(added>0) items+=",";
+         long utc_open=(long)rates[j].time-server_offset;
+         items+=StringFormat(
+            "{\\"symbol\\":\\"%s\\",\\"timeframe\\":\\"M5\\",\\"candle_open\\":%I64d,\\"open\\":%.10f,\\"high\\":%.10f,\\"low\\":%.10f,\\"close\\":%.10f,\\"tick_volume\\":%I64d,\\"spread_points\\":%d}",
+            JsonEscape(symbol),utc_open,rates[j].open,rates[j].high,rates[j].low,rates[j].close,rates[j].tick_volume,(int)rates[j].spread);
+         added++;
+      }
+   }
+   if(added==0) return;
+   string payload=StringFormat(
+      "{\\"type\\":\\"candle_batch\\",\\"login\\":%I64d,\\"server\\":\\"FBS-Demo\\",\\"is_demo\\":true,\\"server_matches\\":true,\\"candles\\":[%s]}",
+      AccountInfoInteger(ACCOUNT_LOGIN),items);
+   PostJson("/mt5/candles",payload);
 }
 
 void SendMarketBatch()
