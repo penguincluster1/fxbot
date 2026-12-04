@@ -54,7 +54,9 @@ def evaluate_order_candidate(account, settings, signal, symbol):
         free_margin = _d(account.get("free_margin"), "free_margin")
         if min(equity, allocation, day_start_equity) <= 0 or free_margin < 0:
             return _reject("invalid_account_amounts")
-        if risk_pct <= 0 or risk_pct > 1 or daily_limit_pct <= 0 or daily_limit_pct > 5:
+        max_positions = int(settings.get("max_open_positions", 0))
+        if (risk_pct <= 0 or risk_pct > 5 or daily_limit_pct <= 0 or daily_limit_pct > 20
+                or max_positions < 1 or max_positions > 5):
             return _reject("risk_settings_out_of_range")
 
         risk_capital = min(equity, allocation)
@@ -62,7 +64,7 @@ def evaluate_order_candidate(account, settings, signal, symbol):
         daily_loss_limit = risk_capital * daily_limit_pct / Decimal("100")
         if daily_loss >= daily_loss_limit:
             return _reject("daily_loss_lockout")
-        if int(account.get("open_positions", -1)) >= int(settings.get("max_open_positions", 0)):
+        if int(account.get("open_positions", -1)) >= max_positions:
             return _reject("maximum_open_positions_reached")
 
         if _d(signal.get("quote_age_seconds"), "quote_age") > 5:
