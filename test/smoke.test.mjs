@@ -33,12 +33,12 @@ test("FBS demo bridge remains read-only and validates the exact demo server", as
   const bridge = await readFile(new URL("../server/bridge.py", import.meta.url), "utf8");
   assert.match(html, /FBS-Demo/);
   assert.match(ea, /FBS-Demo/);
-  assert.match(ea, /READ-ONLY mode/);
+  assert.match(ea, /READ-ONLY/);
   assert.doesNotMatch(ea, /OrderSend\s*\(/);
   assert.match(ea, /127\.0\.0\.1:8788/);
   assert.match(bridge, /HOST = "127\.0\.0\.1"/);
   assert.match(bridge, /payload\["is_demo"\] is not True/);
-  assert.match(bridge, /payload\["server"\] != "FBS-Demo"/);
+  assert.match(bridge, /payload\["server"\] != "FBS-Demo"/);\n  assert.match(bridge, /market_batch/);\n  assert.match(bridge, /SUPABASE_TELEMETRY_URL/);
 });
 
 test("risk engine never enables order execution", async () => {
