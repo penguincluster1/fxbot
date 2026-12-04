@@ -1,9 +1,11 @@
 #property strict
-#property version   "0.1.0"
-#property description "FXBot read-only MT5 demo account heartbeat. Does not place or modify trades."
+#property version   "0.100"
+#property description "FXBot read-only MT5 telemetry. Publishes demo heartbeat and Market Watch quotes/specifications; never trades."
 
-input string BridgeUrl = "http://127.0.0.1:8788/mt5/heartbeat";
+input string BridgeBaseUrl = "http://127.0.0.1:8788";
 input int HeartbeatSeconds = 15;
+input int MarketSeconds = 5;
+input int MaxSymbolsPerBatch = 12;
 
 string JsonEscape(const string value)
 {
@@ -15,56 +17,100 @@ string JsonEscape(const string value)
    return out;
 }
 
+bool IsExpectedDemo()
+{
+   return AccountInfoInteger(ACCOUNT_TRADE_MODE)==ACCOUNT_TRADE_MODE_DEMO &&
+          AccountInfoString(ACCOUNT_SERVER)=="FBS-Demo";
+}
+
 int OnInit()
 {
-   if(!EventSetTimer(MathMax(5,HeartbeatSeconds)))
-      return INIT_FAILED;
-   Print("FXBot Bridge started in READ-ONLY mode. No trading functions are called.");
+   if(!EventSetTimer(MathMax(5,HeartbeatSeconds))) return INIT_FAILED;
+   Print("FXBot telemetry started READ-ONLY. No trade functions are present.");
    SendHeartbeat();
+   SendMarketBatch();
    return INIT_SUCCEEDED;
 }
-
-void OnDeinit(const int reason)
-{
-   EventKillTimer();
-}
-
+void OnDeinit(const int reason){ EventKillTimer(); }
 void OnTimer()
 {
    SendHeartbeat();
+   static datetime last_market=0;
+   if(TimeLocal()-last_market>=MathMax(5,MarketSeconds))
+   {
+      SendMarketBatch();
+      last_market=TimeLocal();
+   }
 }
 
-void SendHeartbeat()
+bool PostJson(const string path,const string payload)
 {
-   string server=AccountInfoString(ACCOUNT_SERVER);
-   long login=AccountInfoInteger(ACCOUNT_LOGIN);
-   ENUM_ACCOUNT_TRADE_MODE trade_mode=(ENUM_ACCOUNT_TRADE_MODE)AccountInfoInteger(ACCOUNT_TRADE_MODE);
-   bool demo=(trade_mode==ACCOUNT_TRADE_MODE_DEMO);
-   bool expected_server=(server=="FBS-Demo");
-   string currency=AccountInfoString(ACCOUNT_CURRENCY);
-   string company=AccountInfoString(ACCOUNT_COMPANY);
-   double balance=AccountInfoDouble(ACCOUNT_BALANCE);
-   double equity=AccountInfoDouble(ACCOUNT_EQUITY);
-   int positions=PositionsTotal();
-
-   string payload=StringFormat(
-      "{\"login\":%I64d,\"server\":\"%s\",\"company\":\"%s\",\"currency\":\"%s\",\"balance\":%.2f,\"equity\":%.2f,\"open_positions\":%d,\"is_demo\":%s,\"server_matches\":%s,\"terminal_connected\":%s,\"observed_at\":%I64d}",
-      login,JsonEscape(server),JsonEscape(company),JsonEscape(currency),balance,equity,positions,
-      demo?"true":"false",expected_server?"true":"false",
-      TerminalInfoInteger(TERMINAL_CONNECTED)?"true":"false",TimeGMT()
-   );
-
    char data[],result[];
    string result_headers;
    StringToCharArray(payload,data,0,WHOLE_ARRAY,CP_UTF8);
    ArrayResize(data,ArraySize(data)-1);
    string headers="Content-Type: application/json\r\n";
    ResetLastError();
-   int code=WebRequest("POST",BridgeUrl,headers,5000,data,result,result_headers);
-   if(code==-1)
-      PrintFormat("FXBot Bridge heartbeat failed. WebRequest error=%d. Allowlist %s in MT5 Options > Expert Advisors.",GetLastError(),BridgeUrl);
-   else if(code<200 || code>=300)
-      PrintFormat("FXBot Bridge returned HTTP %d: %s",code,CharArrayToString(result));
-   else
-      PrintFormat("FXBot Bridge heartbeat sent. server=%s demo=%s positions=%d",server,demo?"yes":"no",positions);
+   int code=WebRequest("POST",BridgeBaseUrl+path,headers,7000,data,result,result_headers);
+   if(code<200 || code>=300)
+   {
+      PrintFormat("FXBot telemetry POST %s failed: HTTP=%d error=%d response=%s",
+                  path,code,GetLastError(),CharArrayToString(result));
+      return false;
+   }
+   return true;
+}
+
+void SendHeartbeat()
+{
+   string server=AccountInfoString(ACCOUNT_SERVER);
+   long login=AccountInfoInteger(ACCOUNT_LOGIN);
+   bool demo=(AccountInfoInteger(ACCOUNT_TRADE_MODE)==ACCOUNT_TRADE_MODE_DEMO);
+   bool expected=(server=="FBS-Demo");
+   string payload=StringFormat(
+      "{\"login\":%I64d,\"server\":\"%s\",\"company\":\"%s\",\"currency\":\"%s\",\"balance\":%.2f,\"equity\":%.2f,\"open_positions\":%d,\"is_demo\":%s,\"server_matches\":%s,\"terminal_connected\":%s,\"observed_at\":%I64d}",
+      login,JsonEscape(server),JsonEscape(AccountInfoString(ACCOUNT_COMPANY)),
+      JsonEscape(AccountInfoString(ACCOUNT_CURRENCY)),AccountInfoDouble(ACCOUNT_BALANCE),
+      AccountInfoDouble(ACCOUNT_EQUITY),PositionsTotal(),demo?"true":"false",
+      expected?"true":"false",TerminalInfoInteger(TERMINAL_CONNECTED)?"true":"false",TimeGMT());
+   PostJson("/mt5/heartbeat",payload);
+}
+
+void SendMarketBatch()
+{
+   if(!IsExpectedDemo() || !TerminalInfoInteger(TERMINAL_CONNECTED)) return;
+   int total=SymbolsTotal(true);
+   int count=MathMin(total,MathMax(1,MathMin(MaxSymbolsPerBatch,12)));
+   string items="";
+   int added=0;
+   for(int i=0;i<total && added<count;i++)
+   {
+      string symbol=SymbolName(i,true);
+      if(symbol=="") continue;
+      MqlTick tick;
+      if(!SymbolInfoTick(symbol,tick) || tick.bid<=0 || tick.ask<=0) continue;
+      double point=SymbolInfoDouble(symbol,SYMBOL_POINT);
+      double tick_size=SymbolInfoDouble(symbol,SYMBOL_TRADE_TICK_SIZE);
+      double tick_value=SymbolInfoDouble(symbol,SYMBOL_TRADE_TICK_VALUE);
+      double vol_min=SymbolInfoDouble(symbol,SYMBOL_VOLUME_MIN);
+      double vol_max=SymbolInfoDouble(symbol,SYMBOL_VOLUME_MAX);
+      double vol_step=SymbolInfoDouble(symbol,SYMBOL_VOLUME_STEP);
+      double contract=SymbolInfoDouble(symbol,SYMBOL_TRADE_CONTRACT_SIZE);
+      double margin=SymbolInfoDouble(symbol,SYMBOL_MARGIN_INITIAL);
+      if(point<=0 || tick_size<=0 || tick_value<=0 || vol_min<=0 || vol_step<=0) continue;
+      long trade_mode=SymbolInfoInteger(symbol,SYMBOL_TRADE_MODE);
+      if(added>0) items+=",";
+      items+=StringFormat(
+         "{\"symbol\":\"%s\",\"bid\":%.10f,\"ask\":%.10f,\"quote_time\":%I64d,\"point_size\":%.10f,\"digits\":%d,\"spread_points\":%.2f,\"tick_size\":%.10f,\"tick_value\":%.10f,\"contract_size\":%.4f,\"volume_min\":%.4f,\"volume_max\":%.4f,\"volume_step\":%.4f,\"stops_level_points\":%d,\"trade_mode\":%d,\"margin_required\":%.4f}",
+         JsonEscape(symbol),tick.bid,tick.ask,(long)tick.time,point,
+         (int)SymbolInfoInteger(symbol,SYMBOL_DIGITS),(tick.ask-tick.bid)/point,
+         tick_size,tick_value,contract,vol_min,vol_max,vol_step,
+         (int)SymbolInfoInteger(symbol,SYMBOL_TRADE_STOPS_LEVEL),(int)trade_mode,margin);
+      added++;
+   }
+   if(added==0) return;
+   string payload=StringFormat(
+      "{\"type\":\"market_batch\",\"login\":%I64d,\"server\":\"FBS-Demo\",\"is_demo\":true,\"server_matches\":true,\"symbols\":[%s]}",
+      AccountInfoInteger(ACCOUNT_LOGIN),items);
+   PostJson("/mt5/market",payload);
 }
