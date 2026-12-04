@@ -1,5 +1,5 @@
 #property strict
-#property version   "0.100"
+#property version   "0.101"
 #property description "FXBot read-only MT5 telemetry. Publishes demo heartbeat and Market Watch quotes/specifications; never trades."
 
 input string BridgeBaseUrl = "http://127.0.0.1:8788";
@@ -47,15 +47,30 @@ bool PostJson(const string path,const string payload)
 {
    char data[],result[];
    string result_headers;
-   StringToCharArray(payload,data,0,WHOLE_ARRAY,CP_UTF8);
-   ArrayResize(data,ArraySize(data)-1);
+   int copied=StringToCharArray(payload,data,0,WHOLE_ARRAY,CP_UTF8);
+   if(copied<=1)
+   {
+      PrintFormat("FXBot telemetry %s aborted: payload conversion failed (copied=%d, array=%d, chars=%d)",
+                  path,copied,ArraySize(data),StringLen(payload));
+      return false;
+   }
+   int resize_result=ArrayResize(data,copied-1);
+   if(resize_result!=copied-1)
+   {
+      PrintFormat("FXBot telemetry %s aborted: request array resize failed (copied=%d, resized=%d, error=%d)",
+                  path,copied,resize_result,GetLastError());
+      return false;
+   }
    string headers="Content-Type: application/json\r\n";
    ResetLastError();
    int code=WebRequest("POST",BridgeBaseUrl+path,headers,7000,data,result,result_headers);
+   int request_error=GetLastError();
+   PrintFormat("FXBot telemetry %s request diagnostics: chars=%d bytes=%d copied=%d result=%d error=%d",
+               path,StringLen(payload),ArraySize(data),copied,code,request_error);
    if(code<200 || code>=300)
    {
       PrintFormat("FXBot telemetry POST %s failed: HTTP=%d error=%d response=%s",
-                  path,code,GetLastError(),CharArrayToString(result));
+                  path,code,request_error,CharArrayToString(result));
       return false;
    }
    return true;
@@ -108,6 +123,7 @@ void SendMarketBatch()
          (int)SymbolInfoInteger(symbol,SYMBOL_TRADE_STOPS_LEVEL),(int)trade_mode,margin);
       added++;
    }
+   PrintFormat("FXBot market batch prepared: selected=%d valid=%d",total,added);
    if(added==0) return;
    string payload=StringFormat(
       "{\"type\":\"market_batch\",\"login\":%I64d,\"server\":\"FBS-Demo\",\"is_demo\":true,\"server_matches\":true,\"symbols\":[%s]}",
