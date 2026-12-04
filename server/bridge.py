@@ -38,8 +38,14 @@ class Handler(BaseHTTPRequestHandler):
                 ok=200 <= response.status < 300
                 print("Supabase telemetry forwarded" if ok else f"Supabase HTTP {response.status}",flush=True)
                 return ok
-        except (URLError,HTTPError,TimeoutError) as exc:
-            print(f"Supabase telemetry forwarding failed: {exc}",flush=True); return False
+        except HTTPError as exc:
+            try: detail=exc.read(400).decode("utf-8","replace")
+            except Exception: detail=""
+            print(f"Supabase telemetry forwarding failed: HTTP {exc.code} type={payload.get('type','heartbeat')} response={detail[:400]}",flush=True)
+            return False
+        except (URLError,TimeoutError) as exc:
+            print(f"Supabase telemetry forwarding failed: {type(exc).__name__}: {exc} type={payload.get('type','heartbeat')}",flush=True)
+            return False
 
     def do_GET(self):
         if self.path=="/health": return self._send(200,{"ok":True,"service":"fxbot-bridge","mode":"read-only"})
@@ -121,7 +127,7 @@ def market_forward_worker():
                     delivered=True
                     break
                 if attempt<3: sleep(attempt)
-            if not delivered: print("Market batch delivery failed after 3 attempts",flush=True)
+            if not delivered: print(f"Telemetry delivery failed after 3 attempts: type={payload.get('type','unknown')}",flush=True)
         finally:
             MARKET_QUEUE.task_done()
 
