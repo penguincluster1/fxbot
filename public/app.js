@@ -31,6 +31,10 @@ function recommendedMaxPositions(dailyLoss, risk) {
   return Math.max(1, Math.min(5, Math.floor(dailyLoss / risk)));
 }
 
+function updateRiskSummary() {
+
+}
+
 function updateRiskRecommendations() {
   const risk = Number($("risk").value);
   if (!(risk > 0) || !Number.isFinite(risk)) return;
@@ -40,6 +44,7 @@ function updateRiskRecommendations() {
   if ($("max-positions-auto").checked) {
     $("max-positions").value = recommendedMaxPositions(Number($("daily-loss").value), risk);
   }
+  updateRiskSummary();
 }
 
 function updateAllocationDisplay() {
@@ -228,6 +233,7 @@ $("daily-loss").addEventListener("input", () => {
 $("max-positions").addEventListener("input", () => {
   $("max-positions-auto").checked = false;
   $("max-positions").disabled = false;
+  updateRiskSummary();
 });
 $("daily-loss-auto").addEventListener("change", () => {
   $("daily-loss").disabled = $("daily-loss-auto").checked;
