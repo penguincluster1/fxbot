@@ -37,8 +37,9 @@ test("FBS demo bridge remains read-only and validates the exact demo server", as
   assert.doesNotMatch(ea, /OrderSend\s*\(/);
   assert.match(ea, /127\.0\.0\.1:8788/);
   assert.match(bridge, /HOST = "127.0.0.1"/);
+  assert.match(bridge, /ALLOWED_SERVER = "FBS-Demo"/);
   assert.match(bridge, /payload\["is_demo"\] is not True/);
-  assert.match(bridge, /payload\["server"\] != "FBS-Demo"/);
+  assert.match(bridge, /payload\["server"\]\s*!=\s*ALLOWED_SERVER/);
   assert.match(bridge, /market_batch/);
   assert.match(bridge, /SUPABASE_TELEMETRY_URL/);
 });
