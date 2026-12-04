@@ -12,8 +12,8 @@ long g_market_diag_time=0;
 string JsonEscape(const string value)
 {
    string out=value;
-   StringReplace(out,"\\","\\\\");
-   StringReplace(out,"\"","\\\"");
+   StringReplace(out,"\","\\\");
+   StringReplace(out,"\"","\\"");
    StringReplace(out,"\r"," ");
    StringReplace(out,"\n"," ");
    return out;
@@ -131,14 +131,14 @@ void SendCandleBatch()
          if(added>0) items+=",";
          long utc_open=(long)rates[j].time-server_offset;
          items+=StringFormat(
-            "{\\"symbol\\":\\"%s\\",\\"timeframe\\":\\"M5\\",\\"candle_open\\":%I64d,\\"open\\":%.10f,\\"high\\":%.10f,\\"low\\":%.10f,\\"close\\":%.10f,\\"tick_volume\\":%I64d,\\"spread_points\\":%d}",
+            "{\"symbol\":\"%s\",\"timeframe\":\"M5\",\"candle_open\":%I64d,\"open\":%.10f,\"high\":%.10f,\"low\":%.10f,\"close\":%.10f,\"tick_volume\":%I64d,\"spread_points\":%d}",
             JsonEscape(symbol),utc_open,rates[j].open,rates[j].high,rates[j].low,rates[j].close,rates[j].tick_volume,(int)rates[j].spread);
          added++;
       }
    }
    if(added==0) return;
    string payload=StringFormat(
-      "{\\"type\\":\\"candle_batch\\",\\"login\\":%I64d,\\"server\\":\\"FBS-Demo\\",\\"is_demo\\":true,\\"server_matches\\":true,\\"candles\\":[%s]}",
+      "{\"type\":\"candle_batch\",\"login\":%I64d,\"server\":\"FBS-Demo\",\"is_demo\":true,\"server_matches\":true,\"candles\":[%s]}",
       AccountInfoInteger(ACCOUNT_LOGIN),items);
    PostJson("/mt5/candles",payload);
 }
