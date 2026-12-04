@@ -9,7 +9,8 @@ const authPanel = $("auth-panel");
 const dashboard = $("dashboard");
 const authMessage = $("auth-message");
 const settingsMessage = $("settings-message");
-let telemetryTimer = null;\nlet marketTimer = null;
+let telemetryTimer = null;
+let marketTimer = null;
 
 function message(node, text, kind = "") {
   node.textContent = text;
@@ -175,7 +176,8 @@ function startMarketPolling(userId) {
   loadMarketSnapshots(userId).catch(e=>console.error("Market snapshot load failed",e));
   marketTimer=setInterval(()=>loadMarketSnapshots(userId).catch(e=>console.error("Market snapshot refresh failed",e)),15000);
 }
-\nfunction startTelemetryPolling(userId) {
+
+function startTelemetryPolling(userId) {
   if (telemetryTimer) clearInterval(telemetryTimer);
   loadBrokerTelemetry(userId).catch((e) => console.error("Broker telemetry load failed", e));
   telemetryTimer = setInterval(() => {
