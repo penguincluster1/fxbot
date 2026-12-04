@@ -36,6 +36,25 @@ class RiskEngineTests(unittest.TestCase):
         self.assertEqual(result["volume"], 0.01)
         self.assertFalse(result["execution_enabled"])
 
+    def test_accepts_risk_above_one_percent(self):
+        self.settings["risk_per_trade_pct"] = 2
+        result = evaluate_order_candidate(self.account, self.settings, self.signal, self.symbol)
+        self.assertEqual(result["status"], "risk_check_passed")
+        self.assertEqual(result["risk_budget"], 0.2)
+        self.assertEqual(result["volume"], 0.02)
+        self.assertFalse(result["execution_enabled"])
+
+    def test_accepts_five_percent_risk_ceiling(self):
+        self.settings["risk_per_trade_pct"] = 5
+        self.settings["daily_loss_limit_pct"] = 20
+        result = evaluate_order_candidate(self.account, self.settings, self.signal, self.symbol)
+        self.assertEqual(result["status"], "risk_check_passed")
+        self.assertEqual(result["risk_budget"], 0.5)
+
+    def test_rejects_risk_above_five_percent(self):
+        self.settings["risk_per_trade_pct"] = 5.01
+        self.assertEqual(evaluate_order_candidate(self.account, self.settings, self.signal, self.symbol)["reason"], "risk_settings_out_of_range")
+
     def test_rejects_minimum_lot_that_exceeds_risk_budget(self):
         self.signal["stop_loss"] = 1.099
         result = evaluate_order_candidate(self.account, self.settings, self.signal, self.symbol)
