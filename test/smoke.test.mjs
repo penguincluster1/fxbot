@@ -12,6 +12,13 @@ test("dashboard is demo-only, supports Supabase auth and currency-neutral alloca
   assert.match(html, /live trading is disabled/i);
   assert.match(html, /starting-currency/);
   assert.match(html, /USD — US Dollar/);
+  assert.match(html, /max="5" step="0.05"/);
+  assert.match(html, /daily-loss-auto/);
+  assert.match(html, /max-positions-auto/);
+  assert.match(app, /recommendedDailyLoss/);
+  assert.match(app, /recommendedMaxPositions/);
+  assert.match(app, /risk <= 5/);
+  assert.match(app, /daily_loss_auto/);
   assert.match(app, /sb_publishable_/);
   assert.match(app, /signInWithPassword/);
   assert.match(app, /signUp/);
