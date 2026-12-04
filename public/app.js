@@ -9,7 +9,7 @@ const authPanel = $("auth-panel");
 const dashboard = $("dashboard");
 const authMessage = $("auth-message");
 const settingsMessage = $("settings-message");
-let telemetryTimer = null;
+let telemetryTimer = null;\nlet marketTimer = null;
 
 function message(node, text, kind = "") {
   node.textContent = text;
@@ -140,7 +140,42 @@ async function loadBrokerTelemetry(userId) {
   $("broker-last-seen").textContent = lastSeen ? lastSeen.toLocaleString() : "Not received";
 }
 
-function startTelemetryPolling(userId) {
+
+async function loadMarketSnapshots(userId) {
+  const { data, error } = await supabase.from("market_symbol_snapshots")
+    .select("symbol,bid,ask,spread_points,volume_min,volume_step,trade_mode,captured_at")
+    .eq("user_id", userId).order("captured_at", { ascending: false }).limit(12);
+  const body = $("market-rows");
+  if (error) {
+    $("market-feed-status").textContent = "Feed unavailable";
+    body.replaceChildren();
+    const tr=document.createElement("tr"), td=document.createElement("td");
+    td.colSpan=7; td.textContent="Could not read market snapshots."; tr.append(td); body.append(tr); return;
+  }
+  body.replaceChildren();
+  if (!data?.length) {
+    $("market-feed-status").textContent = "Awaiting quotes";
+    const tr=document.createElement("tr"), td=document.createElement("td");
+    td.colSpan=7; td.textContent="No market snapshots received yet."; tr.append(td); body.append(tr); return;
+  }
+  const newest = Math.max(...data.map(x => new Date(x.captured_at).getTime()));
+  const fresh = Date.now()-newest <= 30000;
+  $("market-feed-status").textContent = fresh ? "Quotes updating" : "Quotes stale";
+  $("market-feed-status").className = fresh ? "tag green" : "tag";
+  for (const item of data) {
+    const tr=document.createElement("tr");
+    const values=[item.symbol,Number(item.bid).toString(),Number(item.ask).toString(),Number(item.spread_points).toFixed(1),String(item.volume_min),String(item.volume_step),String(item.trade_mode)];
+    for(const value of values){const td=document.createElement("td");td.textContent=value;tr.append(td);}
+    body.append(tr);
+  }
+}
+
+function startMarketPolling(userId) {
+  if (marketTimer) clearInterval(marketTimer);
+  loadMarketSnapshots(userId).catch(e=>console.error("Market snapshot load failed",e));
+  marketTimer=setInterval(()=>loadMarketSnapshots(userId).catch(e=>console.error("Market snapshot refresh failed",e)),15000);
+}
+\nfunction startTelemetryPolling(userId) {
   if (telemetryTimer) clearInterval(telemetryTimer);
   loadBrokerTelemetry(userId).catch((e) => console.error("Broker telemetry load failed", e));
   telemetryTimer = setInterval(() => {
