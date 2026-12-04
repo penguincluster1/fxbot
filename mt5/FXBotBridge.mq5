@@ -91,7 +91,7 @@ void SendHeartbeat()
       JsonEscape(AccountInfoString(ACCOUNT_CURRENCY)),AccountInfoDouble(ACCOUNT_BALANCE),
       AccountInfoDouble(ACCOUNT_EQUITY),PositionsTotal(),demo?"true":"false",
       expected?"true":"false",TerminalInfoInteger(TERMINAL_CONNECTED)?"true":"false",TimeGMT());
-   StringReplace(payload,"}",StringFormat(",\"market_diagnostic\":{\"selected\":%d,\"valid\":%d,\"result\":%d,\"error\":%d,\"bytes\":%d,\"observed_at\":%I64d}}",g_market_selected,g_market_valid,g_market_result,g_market_error,g_market_bytes,g_market_diag_time));
+   payload=StringSubstr(payload,0,StringLen(payload)-1)+StringFormat(",\"market_diagnostic\":{\"selected\":%d,\"valid\":%d,\"result\":%d,\"error\":%d,\"bytes\":%d,\"observed_at\":%I64d}}",g_market_selected,g_market_valid,g_market_result,g_market_error,g_market_bytes,g_market_diag_time);
    PostJson("/mt5/heartbeat",payload);
 }
 
