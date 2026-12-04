@@ -1,0 +1,66 @@
+const encoder = new TextEncoder();
+async function digest(value: string): Promise<Uint8Array> {
+  return new Uint8Array(await crypto.subtle.digest("SHA-256", encoder.encode(value)));
+}
+async function constantTimeEqual(a: string, b: string): Promise<boolean> {
+  const [left,right]=await Promise.all([digest(a),digest(b)]);
+  let diff=0; for(let i=0;i<left.length;i++) diff|=left[i]^right[i]; return diff===0;
+}
+function json(status:number,body:Record<string,unknown>){return new Response(JSON.stringify(body),{status,headers:{"Content-Type":"application/json","Cache-Control":"no-store"}});}
+Deno.serve(async(req:Request)=>{
+  if(req.method!=="POST") return json(405,{error:"method_not_allowed"});
+  const token=Deno.env.get("FXBOT_INGEST_TOKEN")??"", userId=Deno.env.get("FXBOT_USER_ID")??"";
+  const url=Deno.env.get("SUPABASE_URL")??"", key=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")??"";
+  if(!token||!userId||!url||!key) return json(503,{error:"telemetry_ingest_not_configured"});
+  const auth=req.headers.get("Authorization")??"", supplied=auth.startsWith("Bearer ")?auth.slice(7):"";
+  if(!supplied||!(await constantTimeEqual(supplied,token))) return json(401,{error:"unauthorized"});
+  let p:Record<string,any>;
+  try{const raw=await req.text();if(raw.length>16384)return json(413,{error:"payload_too_large"});p=JSON.parse(raw);}catch{return json(400,{error:"invalid_json"});}
+  const base=url.replace(/\/$/,"");
+  if(p.type==="market_batch"){
+    if(p.is_demo!==true||p.server!=="FBS-Demo"||p.server_matches!==true) return json(403,{error:"demo_market_data_validation_failed"});
+    if(!Array.isArray(p.symbols)||p.symbols.length<1||p.symbols.length>12) return json(400,{error:"invalid_symbol_batch"});
+    const now=new Date().toISOString();
+    const rows=[];
+    for(const s of p.symbols){
+      const numeric=["bid","ask","quote_time","point_size","digits","spread_points","tick_size","tick_value","contract_size","volume_min","volume_max","volume_step","stops_level_points","trade_mode","margin_required"];
+      if(!s||typeof s.symbol!=="string"||s.symbol.length<1||s.symbol.length>32||numeric.some(k=>!Number.isFinite(Number(s[k])))) return json(400,{error:"invalid_symbol"});
+      if(Number(s.bid)<=0||Number(s.ask)<Number(s.bid)||Number(s.point_size)<=0||Number(s.tick_size)<=0||Number(s.tick_value)<=0||Number(s.volume_min)<=0||Number(s.volume_step)<=0||Number(s.volume_max)<Number(s.volume_min)) return json(400,{error:"invalid_symbol_specification"});
+      rows.push({user_id:userId,symbol:s.symbol,bid:s.bid,ask:s.ask,quote_time:new Date(Number(s.quote_time)*1000).toISOString(),point_size:s.point_size,digits:s.digits,spread_points:s.spread_points,tick_size:s.tick_size,tick_value:s.tick_value,contract_size:s.contract_size,volume_min:s.volume_min,volume_max:s.volume_max,volume_step:s.volume_step,stops_level_points:s.stops_level_points,trade_mode:s.trade_mode,margin_required:s.margin_required,specifications:{account_login:String(p.login??""),server:p.server},captured_at:now});
+    }
+    const res=await fetch(`${base}/rest/v1/market_symbol_snapshots?on_conflict=user_id,symbol`,{method:"POST",headers:{"Content-Type":"application/json","apikey":key,"Authorization":`Bearer ${key}`,"Prefer":"resolution=merge-duplicates,return=minimal"},body:JSON.stringify(rows)});
+    if(!res.ok){console.error("market snapshot upsert failed",res.status,(await res.text()).slice(0,400));return json(502,{error:"market_snapshot_write_failed"});}
+    return json(202,{accepted:true,type:"market_batch",symbols:rows.length});
+  }
+  if(p.type==="candle_batch"){
+    if(p.is_demo!==true||p.server!=="FBS-Demo"||p.server_matches!==true) return json(403,{error:"demo_candle_validation_failed"});
+    if(!Array.isArray(p.candles)||p.candles.length<1||p.candles.length>24) return json(400,{error:"invalid_candle_batch"});
+    const rows=[];
+    for(const c of p.candles){
+      const values=["open","high","low","close","tick_volume","spread_points"];
+      if(!c||typeof c.symbol!=="string"||c.symbol.length<1||c.symbol.length>32||c.timeframe!=="M5"||values.some(k=>!Number.isFinite(Number(c[k])))) return json(400,{error:"invalid_candle"});
+      const candleOpenMs=typeof c.candle_open==="number"&&Number.isFinite(c.candle_open)&&c.candle_open>0&&c.candle_open<100000000000?c.candle_open*1000:typeof c.candle_open==="string"?Date.parse(c.candle_open):NaN;
+      if(!Number.isFinite(candleOpenMs)||candleOpenMs<946684800000||candleOpenMs>Date.now()+300000) return json(400,{error:"invalid_candle_open"});
+      const o=Number(c.open),h=Number(c.high),l=Number(c.low),cl=Number(c.close);
+      if(o<=0||h<=0||l<=0||cl<=0||h<Math.max(o,cl,l)||l>Math.min(o,cl,h)||Number(c.tick_volume)<0||Number(c.spread_points)<0) return json(400,{error:"invalid_candle_ohlc"});
+      rows.push({user_id:userId,symbol:c.symbol,timeframe:"M5",candle_open:new Date(candleOpenMs).toISOString(),open:o,high:h,low:l,close:cl,tick_volume:Math.trunc(Number(c.tick_volume)),spread_points:Math.trunc(Number(c.spread_points)),captured_at:new Date().toISOString()});
+    }
+    const res=await fetch(`${base}/rest/v1/market_candles?on_conflict=user_id,symbol,timeframe,candle_open`,{method:"POST",headers:{"Content-Type":"application/json","apikey":key,"Authorization":`Bearer ${key}`,"Prefer":"resolution=merge-duplicates,return=minimal"},body:JSON.stringify(rows)});
+    if(!res.ok){console.error("market candle upsert failed",res.status,(await res.text()).slice(0,400));return json(502,{error:"market_candle_write_failed"});}
+    return json(202,{accepted:true,type:"candle_batch",candles:rows.length});
+  }
+  const login=String(p.login??""), server=p.server, currency=String(p.currency??"");
+  const balance=Number(p.balance), equity=Number(p.equity), positions=Number(p.open_positions), connected=p.terminal_connected===true;
+  if(p.is_demo!==true||server!=="FBS-Demo"||p.server_matches!==true)return json(403,{error:"demo_account_validation_failed"});
+  if(!/^\d{4,20}$/.test(login)||!/^[A-Z]{3}$/.test(currency)||!Number.isFinite(balance)||balance<0||!Number.isFinite(equity)||equity<0||!Number.isInteger(positions)||positions<0||positions>100)return json(400,{error:"invalid_telemetry_fields"});
+  const row={user_id:userId,broker:"FBS",platform:"MT5",environment:"demo",account_login:login,broker_server:"FBS-Demo",broker_company:String(p.company??"FBS Markets Inc.").slice(0,120),account_currency:currency,account_balance:balance,account_equity:equity,open_positions:positions,terminal_connected:connected,connection_status:connected?"connected":"error",last_heartbeat_at:new Date().toISOString(),updated_at:new Date().toISOString()};
+  const res=await fetch(`${base}/rest/v1/broker_connections?on_conflict=user_id,broker,platform`,{method:"POST",headers:{"Content-Type":"application/json","apikey":key,"Authorization":`Bearer ${key}`,"Prefer":"resolution=merge-duplicates,return=minimal"},body:JSON.stringify(row)});
+  if(!res.ok){console.error("broker_connections upsert failed",res.status,(await res.text()).slice(0,400));return json(502,{error:"database_write_failed"});}
+  if(p.market_diagnostic && typeof p.market_diagnostic==="object"){
+    const d=p.market_diagnostic;
+    const event={user_id:userId,severity:"info",event_type:"mt5_market_diagnostic",message:"MT5 market telemetry diagnostic",details:{selected:Number(d.selected)||0,valid:Number(d.valid)||0,result:Number(d.result)||0,error:Number(d.error)||0,bytes:Number(d.bytes)||0,observed_at:Number(d.observed_at)||0}};
+    const logRes=await fetch(`${base}/rest/v1/bot_events`,{method:"POST",headers:{"Content-Type":"application/json","apikey":key,"Authorization":`Bearer ${key}`,"Prefer":"return=minimal"},body:JSON.stringify(event)});
+    if(!logRes.ok) console.error("market diagnostic event insert failed",logRes.status,(await logRes.text()).slice(0,300));
+  }
+  return json(202,{accepted:true,connection_status:row.connection_status});
+});
