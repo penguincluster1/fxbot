@@ -57,7 +57,7 @@ test("dashboard exposes transparent FX pair suitability and historical-data gati
   const analyzer = await readFile(new URL("../server/market_analyzer.py", import.meta.url), "utf8");
   assert.match(html, /PAIR SUITABILITY/);
   assert.match(html, /Pairs to monitor/);
-  assert.match(html, /historical OHLC candles/);
+  assert.match(html, /M5 history is collected/);
   assert.match(app, /renderPairRecommendations/);
   assert.match(app, /spread above 2\.0 pips/i);
   assert.match(analyzer, /MAX_FX_SPREAD_PIPS = 2\.0/);
