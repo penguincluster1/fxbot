@@ -50,3 +50,17 @@ test("risk engine never enables order execution", async () => {
   assert.match(engine, /minimum_lot_exceeds_risk_budget/);
   assert.match(engine, /allocation_currency_mismatch/);
 });
+
+test("dashboard exposes transparent FX pair suitability and historical-data gating", async () => {
+  const html = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
+  const app = await readFile(new URL("../public/app.js", import.meta.url), "utf8");
+  const analyzer = await readFile(new URL("../server/market_analyzer.py", import.meta.url), "utf8");
+  assert.match(html, /PAIR SUITABILITY/);
+  assert.match(html, /Pairs to monitor/);
+  assert.match(html, /historical OHLC candles/);
+  assert.match(app, /renderPairRecommendations/);
+  assert.match(app, /spread above 2\.0 pips/i);
+  assert.match(analyzer, /MAX_FX_SPREAD_PIPS = 2\.0/);
+  assert.match(analyzer, /insufficient_historical_data/);
+  assert.match(analyzer, /execution_enabled": False/);
+});
