@@ -82,3 +82,15 @@ test("M5 historical candle collection remains demo-only and read-only", async ()
   assert.match(bridge, /"candle_batch"/);
   assert.match(bridge, /invalid_candle_ohlc/);
 });
+
+
+test("telemetry bridge exposes downstream HTTP validation details and handles candle epoch timestamps", async () => {
+  const bridge = await readFile(new URL("../server/bridge.py", import.meta.url), "utf8");
+  const edge = await readFile(new URL("../supabase/functions/mt5-telemetry/index.ts", import.meta.url), "utf8");
+  assert.match(bridge, /exc\.read\(400\)/);
+  assert.match(bridge, /type=\{payload\.get\('type'/);
+  assert.match(edge, /typeof c\.candle_open===\"number\"/);
+  assert.match(edge, /c\.candle_open\*1000/);
+  assert.match(edge, /new Date\(candleOpenMs\)\.toISOString\(\)/);
+  assert.match(edge, /invalid_candle_open/);
+});
