@@ -52,7 +52,7 @@ class Handler(BaseHTTPRequestHandler):
         return self._send(404,{"error":"not_found"})
 
     def do_POST(self):
-        if self.path not in ("/mt5/heartbeat","/mt5/market"): return self._send(404,{"error":"not_found"})
+        if self.path not in ("/mt5/heartbeat","/mt5/market","/mt5/candles"): return self._send(404,{"error":"not_found"})
         try:
             length=int(self.headers.get("Content-Length","0"))
             if length<2 or length>MAX_BODY: return self._send(413,{"error":"invalid_body_size"})
@@ -69,8 +69,27 @@ class Handler(BaseHTTPRequestHandler):
                 STATUS_FILE.parent.mkdir(parents=True,exist_ok=True)
                 tmp=STATUS_FILE.with_suffix(".tmp"); tmp.write_text(json.dumps(state,separators=(",",":"))); tmp.replace(STATUS_FILE)
                 self._forward(payload); return self._send(202,{"accepted":True,"type":"heartbeat"})
-            if payload.get("type")!="market_batch" or payload.get("is_demo") is not True or payload.get("server")!=ALLOWED_SERVER or payload.get("server_matches") is not True:
+            if payload.get("is_demo") is not True or payload.get("server")!=ALLOWED_SERVER or payload.get("server_matches") is not True:
                 return self._send(403,{"error":"demo_market_data_required"})
+            if self.path=="/mt5/candles":
+                if payload.get("type")!="candle_batch": return self._send(400,{"error":"invalid_candle_batch_type"})
+                candles=payload.get("candles")
+                if not isinstance(candles,list) or not 1<=len(candles)<=24: return self._send(400,{"error":"invalid_candle_batch"})
+                for item in candles:
+                    required_candle=("symbol","timeframe","candle_open","open","high","low","close","tick_volume","spread_points")
+                    if not isinstance(item,dict) or any(k not in item for k in required_candle): return self._send(400,{"error":"incomplete_candle"})
+                    if item["timeframe"]!="M5" or not isinstance(item["symbol"],str) or not 1<=len(item["symbol"])<=32: return self._send(400,{"error":"invalid_candle_identity"})
+                    for key in required_candle[2:]:
+                        if not isinstance(item[key],(int,float)) or not math.isfinite(item[key]): return self._send(400,{"error":"invalid_candle_numeric_field"})
+                    if item["candle_open"]<=0 or min(item["open"],item["high"],item["low"],item["close"])<=0 or item["high"]<max(item["open"],item["close"],item["low"]) or item["low"]>min(item["open"],item["close"],item["high"]) or item["tick_volume"]<0 or item["spread_points"]<0:
+                        return self._send(400,{"error":"invalid_candle_ohlc"})
+                try: MARKET_QUEUE.put_nowait(payload)
+                except Full:
+                    print("Candle telemetry queue full; batch rejected",flush=True)
+                    return self._send(503,{"error":"market_queue_full"})
+                print(f"Accepted MT5 candle batch: candles={len(candles)} bytes={length}",flush=True)
+                return self._send(202,{"accepted":True,"type":"candle_batch","candles":len(candles)})
+            if payload.get("type")!="market_batch": return self._send(400,{"error":"invalid_market_batch_type"})
             symbols=payload.get("symbols")
             if not isinstance(symbols,list) or not 1<=len(symbols)<=12: return self._send(400,{"error":"invalid_symbol_batch"})
             required=("symbol","bid","ask","quote_time","point_size","digits","spread_points","tick_size","tick_value","contract_size","volume_min","volume_max","volume_step","stops_level_points","trade_mode","margin_required")
