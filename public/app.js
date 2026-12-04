@@ -22,6 +22,26 @@ function money(value, currency) {
   }).format(Number(value));
 }
 
+function recommendedDailyLoss(risk) {
+  return Math.min(20, Math.max(2, risk * 4));
+}
+
+function recommendedMaxPositions(dailyLoss, risk) {
+  if (!(risk > 0) || !(dailyLoss > 0)) return 1;
+  return Math.max(1, Math.min(5, Math.floor(dailyLoss / risk)));
+}
+
+function updateRiskRecommendations() {
+  const risk = Number($("risk").value);
+  if (!(risk > 0) || !Number.isFinite(risk)) return;
+  if ($("daily-loss-auto").checked) {
+    $("daily-loss").value = recommendedDailyLoss(risk).toFixed(2);
+  }
+  if ($("max-positions-auto").checked) {
+    $("max-positions").value = recommendedMaxPositions(Number($("daily-loss").value), risk);
+  }
+}
+
 function updateAllocationDisplay() {
   const amount = Number($("starting-balance").value);
   const currency = $("starting-currency").value;
@@ -30,6 +50,8 @@ function updateAllocationDisplay() {
   $("demo-target").textContent = money(amount, currency);
   $("guard-allocation").textContent = money(amount, currency);
   $("risk-budget").textContent = `${risk}% / ${money(amount * risk / 100, currency)}`;
+  if ($("guard-daily-loss")) $("guard-daily-loss").textContent = `${$("daily-loss").value || "—"}%`;
+  if ($("guard-max-positions")) $("guard-max-positions").textContent = $("max-positions").value || "—";
 }
 
 function showSession(session) {
@@ -46,7 +68,7 @@ function showSession(session) {
 
 async function loadSettings(userId) {
   const { data, error } = await supabase.from("bot_settings")
-    .select("mode,risk_per_trade_pct,daily_loss_limit_pct,max_open_positions,starting_balance_amount,starting_balance_currency,live_trading_enabled")
+    .select("mode,risk_per_trade_pct,daily_loss_limit_pct,max_open_positions,daily_loss_auto,max_open_positions_auto,starting_balance_amount,starting_balance_currency,live_trading_enabled")
     .eq("user_id", userId).maybeSingle();
   if (error) throw error;
   if (!data) {
@@ -58,6 +80,11 @@ async function loadSettings(userId) {
   $("risk").value = Number(data.risk_per_trade_pct);
   $("daily-loss").value = Number(data.daily_loss_limit_pct);
   $("max-positions").value = data.max_open_positions;
+  $("daily-loss-auto").checked = data.daily_loss_auto ?? true;
+  $("max-positions-auto").checked = data.max_open_positions_auto ?? true;
+  $("daily-loss").disabled = $("daily-loss-auto").checked;
+  $("max-positions").disabled = $("max-positions-auto").checked;
+  updateRiskRecommendations();
   $("starting-balance").value = Number(data.starting_balance_amount);
   $("starting-currency").value = data.starting_balance_currency || "USD";
   updateAllocationDisplay();
@@ -166,7 +193,7 @@ $("settings-form").addEventListener("submit", async (event) => {
   const allocation = Number($("starting-balance").value);
   const currency = $("starting-currency").value;
   if (!(allocation > 0 && allocation <= 1000000) || !/^[A-Z]{3}$/.test(currency) ||
-      !(risk > 0 && risk <= 1) || !(dailyLoss > 0 && dailyLoss <= 5) ||
+      !(risk > 0 && risk <= 5) || !(dailyLoss > 0 && dailyLoss <= 20) ||
       !(maxPositions >= 1 && maxPositions <= 5 && Number.isInteger(maxPositions))) {
     return message(settingsMessage, "Check the allocation, currency, risk, daily loss and position limits.", "error");
   }
@@ -175,6 +202,8 @@ $("settings-form").addEventListener("submit", async (event) => {
   const { error } = await supabase.from("bot_settings").upsert({
     user_id: user.id, mode, risk_per_trade_pct: risk,
     daily_loss_limit_pct: dailyLoss, max_open_positions: maxPositions,
+    daily_loss_auto: $("daily-loss-auto").checked,
+    max_open_positions_auto: $("max-positions-auto").checked,
     starting_balance_amount: allocation, starting_balance_currency: currency,
     auto_trading_enabled: mode === "automatic", live_trading_enabled: false,
     environment: "demo", updated_at: new Date().toISOString()
@@ -182,12 +211,32 @@ $("settings-form").addEventListener("submit", async (event) => {
   $("save-settings").disabled = false;
   if (error) return message(settingsMessage, error.message, "error");
   updateAllocationDisplay();
-  message(settingsMessage, "Configuration saved. The allocation caps future demo risk; it is not your broker balance.", "success");
+  message(settingsMessage, "Configuration saved. Auto limits recalculate from risk; manual limits remain as entered. Allocation caps future demo risk, not broker balance.", "success");
 });
 
 $("starting-balance").addEventListener("input", updateAllocationDisplay);
 $("starting-currency").addEventListener("change", updateAllocationDisplay);
-$("risk").addEventListener("input", updateAllocationDisplay);
+$("risk").addEventListener("input", () => {
+  updateRiskRecommendations();
+  updateAllocationDisplay();
+});
+$("daily-loss").addEventListener("input", () => {
+  $("daily-loss-auto").checked = false;
+  $("daily-loss").disabled = false;
+  updateRiskRecommendations();
+});
+$("max-positions").addEventListener("input", () => {
+  $("max-positions-auto").checked = false;
+  $("max-positions").disabled = false;
+});
+$("daily-loss-auto").addEventListener("change", () => {
+  $("daily-loss").disabled = $("daily-loss-auto").checked;
+  updateRiskRecommendations();
+});
+$("max-positions-auto").addEventListener("change", () => {
+  $("max-positions").disabled = $("max-positions-auto").checked;
+  updateRiskRecommendations();
+});
 
 $("signout-button").addEventListener("click", async () => {
   const { error } = await supabase.auth.signOut();
