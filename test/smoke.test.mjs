@@ -64,3 +64,21 @@ test("dashboard exposes transparent FX pair suitability and historical-data gati
   assert.match(analyzer, /insufficient_historical_data/);
   assert.match(analyzer, /execution_enabled": False/);
 });
+
+test("M5 historical candle collection remains demo-only and read-only", async () => {
+  const html = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
+  const app = await readFile(new URL("../public/app.js", import.meta.url), "utf8");
+  const ea = await readFile(new URL("../mt5/FXBotBridge.mq5", import.meta.url), "utf8");
+  const bridge = await readFile(new URL("../server/bridge.py", import.meta.url), "utf8");
+  assert.match(html, /M5 candle collection/);
+  assert.match(html, /Strategy rankings remain disabled/);
+  assert.match(app, /from\("market_candles"\)/);
+  assert.match(app, /loadCandleCoverage/);
+  assert.match(ea, /CopyRates\(symbol,PERIOD_M5,1,2,rates\)/);
+  assert.match(ea, /PostJson\("\/mt5\/candles"/);
+  assert.match(ea, /IsExpectedDemo\(\)/);
+  assert.doesNotMatch(ea, /OrderSend\s*\(/);
+  assert.match(bridge, /"\/mt5\/candles"/);
+  assert.match(bridge, /"candle_batch"/);
+  assert.match(bridge, /invalid_candle_ohlc/);
+});
