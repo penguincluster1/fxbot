@@ -12,13 +12,12 @@ long g_market_diag_time=0;
 string JsonEscape(const string value)
 {
    string out=value;
-   StringReplace(out,"\","\\\");
-   StringReplace(out,"\"","\\"");
+   StringReplace(out,"\\","\\\\");
+   StringReplace(out,"\"","\\\"");
    StringReplace(out,"\r"," ");
    StringReplace(out,"\n"," ");
    return out;
 }
-
 bool IsExpectedDemo()
 {
    return AccountInfoInteger(ACCOUNT_TRADE_MODE)==ACCOUNT_TRADE_MODE_DEMO &&
