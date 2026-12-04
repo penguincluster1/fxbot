@@ -146,7 +146,7 @@ async function loadBrokerTelemetry(userId) {
 
 async function loadMarketSnapshots(userId) {
   const { data, error } = await supabase.from("market_symbol_snapshots")
-    .select("symbol,bid,ask,spread_points,volume_min,volume_step,trade_mode,captured_at")
+    .select("symbol,bid,ask,point_size,digits,spread_points,volume_min,volume_step,trade_mode,captured_at")
     .eq("user_id", userId).order("captured_at", { ascending: false }).limit(12);
   const body = $("market-rows");
   if (error) {
@@ -157,10 +157,12 @@ async function loadMarketSnapshots(userId) {
   }
   body.replaceChildren();
   if (!data?.length) {
+    renderPairRecommendations([]);
     $("market-feed-status").textContent = "Awaiting quotes";
     const tr=document.createElement("tr"), td=document.createElement("td");
     td.colSpan=7; td.textContent="No market snapshots received yet."; tr.append(td); body.append(tr); return;
   }
+  renderPairRecommendations(data);
   const newest = Math.max(...data.map(x => new Date(x.captured_at).getTime()));
   const fresh = Date.now()-newest <= 30000;
   $("market-feed-status").textContent = fresh ? "Quotes updating" : "Quotes stale";
@@ -173,6 +175,53 @@ async function loadMarketSnapshots(userId) {
   }
 }
 
+function renderPairRecommendations(snapshots) {
+  const body = $("pair-recommendation-rows");
+  if (!body) return;
+  body.replaceChildren();
+  const supported = new Set(["EURUSD","GBPUSD","USDJPY","USDCHF","AUDUSD","NZDUSD","USDCAD","USDCNH","USDSEK"]);
+  const rows = (snapshots || []).map(item => {
+    const reasons = [];
+    const symbol = String(item.symbol || "").toUpperCase();
+    const bid = Number(item.bid), ask = Number(item.ask);
+    const point = Number(item.point_size), spread = Number(item.spread_points);
+    const digits = Number(item.digits);
+    const captured = Date.parse(item.captured_at || "");
+    const age = (Date.now() - captured) / 1000;
+    const pipSize = point * ([3,5].includes(digits) ? 10 : 1);
+    const spreadPips = point > 0 && pipSize > 0 ? point * spread / pipSize : NaN;
+    if (!supported.has(symbol)) reasons.push("Not in supported FX watchlist");
+    if (!(bid > 0 && ask >= bid)) reasons.push("Invalid quote");
+    if (!(point > 0 && spread >= 0 && Number.isFinite(spreadPips))) reasons.push("Invalid spread metadata");
+    if (!Number.isFinite(age) || age > 30) reasons.push("Quote stale");
+    if (spreadPips > 2) reasons.push("Spread above 2.0 pips");
+    if (Number(item.trade_mode) !== 4) reasons.push("Not full trade mode");
+    return {symbol, spreadPips, age, reasons};
+  });
+  const eligible = rows.filter(x => x.reasons.length === 0)
+    .sort((a,b) => a.age-b.age || a.spreadPips-b.spreadPips || a.symbol.localeCompare(b.symbol));
+  const filtered = rows.filter(x => x.reasons.length > 0);
+  $("pair-recommendation-status").textContent = eligible.length ? eligible.length + " pairs suitable to monitor" : "No suitable FX pairs";
+  for (const item of eligible) {
+    const tr=document.createElement("tr");
+    for (const value of [item.symbol, item.spreadPips.toFixed(2) + " pips", item.age.toFixed(1) + "s", "Suitable to monitor"]) {
+      const td=document.createElement("td"); td.textContent=value; tr.append(td);
+    }
+    body.append(tr);
+  }
+  for (const item of filtered) {
+    const tr=document.createElement("tr");
+    for (const value of [item.symbol, Number.isFinite(item.spreadPips) ? item.spreadPips.toFixed(2) + " pips" : "—", Number.isFinite(item.age) ? item.age.toFixed(1) + "s" : "—", "Filtered: " + item.reasons.join(", ")]) {
+      const td=document.createElement("td"); td.textContent=value; tr.append(td);
+    }
+    body.append(tr);
+  }
+  if (!rows.length) {
+    const tr=document.createElement("tr"), td=document.createElement("td");
+    td.colSpan=4; td.textContent="Waiting for fresh MT5 FX quotes."; tr.append(td); body.append(tr);
+  }
+}
+ 
 function startMarketPolling(userId) {
   if (marketTimer) clearInterval(marketTimer);
   loadMarketSnapshots(userId).catch(e=>console.error("Market snapshot load failed",e));
