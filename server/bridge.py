@@ -5,6 +5,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 from urllib.request import Request, urlopen
 from urllib.error import URLError, HTTPError
+from queue import Queue, Full
+from threading import Thread
+from time import sleep
 import json, os, math
 
 HOST = "127.0.0.1"
@@ -14,14 +17,17 @@ SUPABASE_TELEMETRY_URL = os.environ.get("FXBOT_SUPABASE_TELEMETRY_URL", "")
 SUPABASE_INGEST_TOKEN = os.environ.get("FXBOT_SUPABASE_INGEST_TOKEN", "")
 MAX_BODY = 16_384
 ALLOWED_SERVER = "FBS-Demo"
+MARKET_QUEUE = Queue(maxsize=100)
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "FXBotBridge/0.4"
+    server_version = "FXBotBridge/0.5"
     def _send(self, status, payload):
         body=json.dumps(payload,separators=(",",":")).encode()
         self.send_response(status); self.send_header("Content-Type","application/json")
         self.send_header("Content-Length",str(len(body))); self.send_header("Cache-Control","no-store")
+        self.send_header("Connection","close")
         self.end_headers(); self.wfile.write(body)
+        self.close_connection = True
 
     def _forward(self,payload):
         if not SUPABASE_TELEMETRY_URL or not SUPABASE_INGEST_TOKEN: return False
@@ -50,7 +56,9 @@ class Handler(BaseHTTPRequestHandler):
         try:
             length=int(self.headers.get("Content-Length","0"))
             if length<2 or length>MAX_BODY: return self._send(413,{"error":"invalid_body_size"})
-            payload=json.loads(self.rfile.read(length))
+            raw=self.rfile.read(length)
+            if len(raw)!=length: return self._send(400,{"error":"incomplete_body"})
+            payload=json.loads(raw)
             if self.path=="/mt5/heartbeat":
                 required={"login","server","currency","balance","equity","is_demo","server_matches","terminal_connected","observed_at"}
                 if not required.issubset(payload): return self._send(400,{"error":"missing_fields"})
@@ -73,12 +81,32 @@ class Handler(BaseHTTPRequestHandler):
                     if not isinstance(item[key],(int,float)) or not math.isfinite(item[key]): return self._send(400,{"error":"invalid_numeric_symbol_field"})
                 if item["bid"]<=0 or item["ask"]<item["bid"] or item["point_size"]<=0 or item["tick_size"]<=0 or item["tick_value"]<=0 or item["volume_min"]<=0 or item["volume_step"]<=0 or item["volume_max"]<item["volume_min"]:
                     return self._send(400,{"error":"invalid_symbol_specification"})
-            if not self._forward(payload): return self._send(502,{"error":"supabase_forward_failed"})
+            try:
+                MARKET_QUEUE.put_nowait(payload)
+            except Full:
+                print("Market telemetry queue full; batch rejected",flush=True)
+                return self._send(503,{"error":"market_queue_full"})
+            print(f"Accepted MT5 market batch: symbols={len(symbols)} bytes={length}",flush=True)
             return self._send(202,{"accepted":True,"type":"market_batch","symbols":len(symbols)})
         except (ValueError,TypeError,json.JSONDecodeError): return self._send(400,{"error":"invalid_json"})
 
     def log_message(self,fmt,*args): print("%s - %s"%(self.log_date_time_string(),fmt%args),flush=True)
 
+def market_forward_worker():
+    while True:
+        payload=MARKET_QUEUE.get()
+        try:
+            delivered=False
+            for attempt in range(1,4):
+                if Handler._forward(None,payload):
+                    delivered=True
+                    break
+                if attempt<3: sleep(attempt)
+            if not delivered: print("Market batch delivery failed after 3 attempts",flush=True)
+        finally:
+            MARKET_QUEUE.task_done()
+
 if __name__=="__main__":
-    print(f"FXBot bridge listening on http://{HOST}:{PORT} (loopback only)",flush=True)
+    Thread(target=market_forward_worker,daemon=True,name="market-forwarder").start()
+    print(f"FXBot bridge listening on http://{HOST}:{PORT} (loopback only, read-only)",flush=True)
     ThreadingHTTPServer((HOST,PORT),Handler).serve_forever()
