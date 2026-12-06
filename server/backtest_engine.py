@@ -135,6 +135,8 @@ def _metrics(trades, initial_capital):
         "gross_profit": round(gross_profit, 8),
         "gross_loss": round(gross_loss, 8),
         "commission_paid": round(sum(x["commission"] for x in trades), 8),
+        "spread_cost_estimate": round(sum(x["spread_cost_estimate"] for x in trades), 8),
+        "slippage_cost_estimate": round(sum(x["slippage_cost_estimate"] for x in trades), 8),
         "swap_net": round(sum(x["swap"] for x in trades), 8),
     }
 
@@ -250,6 +252,8 @@ def run_backtest(candles, strategy: Callable, costs, risk, *, warmup_candles=())
             "stop_loss": round(stop, 10), "take_profit": round(target, 10),
             "volume": round(volume, 8), "exit_reason": exit_reason,
             "gross_pnl": round(gross, 8), "commission": round(commission, 8),
+            "spread_cost_estimate": round((entry_bar["spread_points"] if side == "buy" else bars[exit_index]["spread_points"]) * model["point_size"] / model["tick_size"] * model["tick_value_account_currency"] * volume, 8),
+            "slippage_cost_estimate": round(2 * model["slippage_points_per_side"] * model["point_size"] / model["tick_size"] * model["tick_value_account_currency"] * volume, 8),
             "swap": round(swap, 8), "net_pnl": round(net, 8),
         })
         equity += net
@@ -274,7 +278,8 @@ def evaluate_walk_forward(candles, strategy: Callable, costs, risk, train_fracti
         and out_sample["metrics"]["trade_count"] >= MIN_TRADES_PER_SEGMENT
     )
     oos = out_sample["metrics"]
-    profitable_oos = oos["net_profit"] > 0 and (oos["profit_factor"] or 0) > 1
+    profit_factor_pass = (oos["profit_factor"] is None and oos["gross_profit"] > 0) or (oos["profit_factor"] is not None and oos["profit_factor"] > 1)
+    profitable_oos = oos["net_profit"] > 0 and profit_factor_pass
     drawdown_ok = oos["max_drawdown_pct"] <= _num(risk.get("max_drawdown_pct", 20), "max_drawdown_pct", minimum=0)
     if not enough_trades:
         status = "insufficient_trade_sample"
