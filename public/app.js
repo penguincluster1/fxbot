@@ -269,7 +269,8 @@ async function saveBacktestCostProfile(event) {
   const slippage = Number($("backtest-slippage").value);
   const swapLong = Number($("backtest-swap-long").value);
   const swapShort = Number($("backtest-swap-short").value);
-  if (![commission,slippage,swapLong,swapShort].every(Number.isFinite) ||
+  if (["backtest-commission","backtest-slippage","backtest-swap-long","backtest-swap-short"].some(id => $(id).value.trim() === "") ||
+      ![commission,slippage,swapLong,swapShort].every(Number.isFinite) ||
       commission < 0 || slippage < 0 || !$("backtest-costs-confirmed").checked) {
     return message($("backtest-cost-message"), "Enter all four cost values and confirm that you verified them against FBS contract details.", "error");
   }
