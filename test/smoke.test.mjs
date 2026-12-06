@@ -57,7 +57,7 @@ test("dashboard exposes transparent FX pair suitability and historical-data gati
   const analyzer = await readFile(new URL("../server/market_analyzer.py", import.meta.url), "utf8");
   assert.match(html, /PAIR SUITABILITY/);
   assert.match(html, /Pairs to monitor/);
-  assert.match(html, /M5 history is collected/);
+  assert.match(html, /M5 candle collection/);
   assert.match(app, /renderPairRecommendations/);
   assert.match(app, /spread above 2\.0 pips/i);
   assert.match(analyzer, /MAX_FX_SPREAD_PIPS = 2\.0/);
@@ -71,7 +71,7 @@ test("M5 historical candle collection remains demo-only and read-only", async ()
   const ea = await readFile(new URL("../mt5/FXBotBridge.mq5", import.meta.url), "utf8");
   const bridge = await readFile(new URL("../server/bridge.py", import.meta.url), "utf8");
   assert.match(html, /M5 candle collection/);
-  assert.match(html, /Strategy rankings remain disabled/);
+  assert.match(html, /No strategy is ranked from incomplete data/);
   assert.match(app, /from\("market_candles"\)/);
   assert.match(app, /loadCandleCoverage/);
   assert.match(ea, /CopyRates\(symbol,PERIOD_M5,1,2,rates\)/);
