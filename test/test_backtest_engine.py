@@ -97,7 +97,6 @@ class BacktestEngineTests(unittest.TestCase):
             run_backtest(bars(8), always_buy, None, RISK)
 
     def test_walk_forward_does_not_rank_small_current_history(self):
-        result = evaluate_walk_forward(bars(79), always_buy, COSTS, RISK)
         with self.assertRaisesRegex(BacktestInputError, "insufficient_history"):
             evaluate_walk_forward(bars(79), always_buy, COSTS, RISK)
 
