@@ -34,7 +34,7 @@ COSTS = {
     "swap_short_per_lot_per_24h": -1.0,
 }
 RISK = {
-    "initial_capital": 10, "allocation_capital": 10,
+    "initial_capital": 1000, "allocation_capital": 1000,
     "risk_per_trade_pct": 1, "max_drawdown_pct": 20,
 }
 
@@ -98,7 +98,6 @@ class BacktestEngineTests(unittest.TestCase):
 
     def test_walk_forward_does_not_rank_small_current_history(self):
         result = evaluate_walk_forward(bars(79), always_buy, COSTS, RISK)
-        self.assertEqual(result["status"], "insufficient_history_for_walk_forward") if False else None
         with self.assertRaisesRegex(BacktestInputError, "insufficient_history"):
             evaluate_walk_forward(bars(79), always_buy, COSTS, RISK)
 
@@ -107,7 +106,10 @@ class BacktestEngineTests(unittest.TestCase):
         self.assertFalse(result["execution_enabled"])
         self.assertIn("commission_paid", result["metrics"])
         self.assertIn("max_drawdown_pct", result["metrics"])
-        self.assertGreaterEqual(result["metrics"]["commission_paid"], 0)
+        self.assertGreater(result["metrics"]["commission_paid"], 0)
+        self.assertGreater(result["metrics"]["spread_cost_estimate"], 0)
+        self.assertGreater(result["metrics"]["slippage_cost_estimate"], 0)
+        self.assertGreater(result["metrics"]["trade_count"], 0)
 
 
 if __name__ == "__main__":
