@@ -95,3 +95,21 @@ test("telemetry bridge exposes downstream HTTP validation details and handles ca
   assert.match(edge, /new Date\(normalizedCandleOpenMs\)\.toISOString\(\)/);
   assert.match(edge, /invalid_candle_open/);
 });
+
+test("backtest dashboard requires explicit costs and 700 M5 candles before testing", async () => {
+  const html = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
+  const app = await readFile(new URL("../public/app.js", import.meta.url), "utf8");
+  const migration = await readFile(new URL("../supabase/migrations/202612060001_add_backtest_cost_profiles_and_coverage.sql", import.meta.url), "utf8");
+  assert.match(html, /BACKTEST READINESS/);
+  assert.match(html, /backtest-cost-form/);
+  assert.match(html, /backtest-costs-confirmed/);
+  assert.match(html, /500 training \+ 200 out-of-sample/);
+  assert.match(app, /market_candle_coverage/);
+  assert.match(app, /backtest_cost_profiles/);
+  assert.match(app, /costs_confirmed: true/);
+  assert.match(app, /value\.trim\(\) === ""/);
+  assert.match(app, /broker\.broker_server !== "FBS-Demo"/);
+  assert.match(migration, /enable row level security/i);
+  assert.match(migration, /security_invoker = true/i);
+  assert.match(migration, /auth\.uid\(\)/);
+});
