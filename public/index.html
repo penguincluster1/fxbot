@@ -81,7 +81,32 @@
         <p class="muted">Read-only quotes and broker contract rules. Quotes update from the MT5 terminal; stale data is not eligible for analysis.</p>
         <div class="table-wrap"><table class="market-table"><thead><tr><th>Symbol</th><th>Bid</th><th>Ask</th><th>Spread</th><th>Min lot</th><th>Lot step</th><th>Trade mode</th></tr></thead><tbody id="market-rows"><tr><td colspan="7">No market snapshots received yet.</td></tr></tbody></table></div>
       </section>
-      <section class="panel market-panel"><div class="panel-head"><div><p class="eyebrow">PAIR SUITABILITY</p><h2>Pairs to monitor</h2></div><span id="pair-recommendation-status" class="tag">Waiting for quotes</span></div><p class="muted">Ranks only supported FX symbols using quote freshness, full broker trade mode and spread of 2.0 pips or less. This is a watchlist filter, not a buy/sell signal.</p><div class="table-wrap"><table class="market-table"><thead><tr><th>Pair</th><th>Spread</th><th>Quote age</th><th>Assessment</th></tr></thead><tbody id="pair-recommendation-rows"><tr><td colspan="4">Waiting for fresh MT5 FX quotes.</td></tr></tbody></table></div><div class="panel-head"><div><p class="eyebrow">HISTORICAL DATA</p><h2>M5 candle collection</h2></div><span id="candle-coverage-status" class="tag">Waiting for MT5 candles</span></div><div class="table-wrap"><table class="market-table"><thead><tr><th>Pair</th><th>Candles</th><th>Oldest</th><th>Latest</th></tr></thead><tbody id="candle-coverage-rows"><tr><td colspan="4">No historical candles yet.</td></tr></tbody></table></div><div class="notice"><strong>Strategy testing:</strong> Strategy rankings remain disabled until sufficient M5 history is collected and tested with out-of-sample validation. Candle collection is read-only; no orders are sent.</div></section>
+      <section class="panel market-panel"><div class="panel-head"><div><p class="eyebrow">PAIR SUITABILITY</p><h2>Pairs to monitor</h2></div><span id="pair-recommendation-status" class="tag">Waiting for quotes</span></div><p class="muted">Ranks only supported FX symbols using quote freshness, full broker trade mode and spread of 2.0 pips or less. This is a watchlist filter, not a buy/sell signal.</p><div class="table-wrap"><table class="market-table"><thead><tr><th>Pair</th><th>Spread</th><th>Quote age</th><th>Assessment</th></tr></thead><tbody id="pair-recommendation-rows"><tr><td colspan="4">Waiting for fresh MT5 FX quotes.</td></tr></tbody></table></div><div class="panel-head"><div><p class="eyebrow">HISTORICAL DATA</p><h2>M5 candle collection</h2></div><span id="candle-coverage-status" class="tag">Waiting for MT5 candles</span></div><div class="table-wrap"><table class="market-table"><thead><tr><th>Pair</th><th>Candles</th><th>Oldest</th><th>Latest</th></tr></thead><tbody id="candle-coverage-rows"><tr><td colspan="4">No historical candles yet.</td></tr></tbody></table></div><div class="notice"><strong>Strategy testing:</strong> A pair needs at least 700 M5 candles (500 training + 200 out-of-sample) and a confirmed cost profile before it can enter testing. No strategy is ranked from incomplete data.</div></section>
+      <section class="panel market-panel">
+        <div class="panel-head"><div><p class="eyebrow">BACKTEST READINESS</p><h2>Broker trading costs</h2></div><span id="backtest-readiness-status" class="tag">Checking requirements</span></div>
+        <p class="muted">Contract specifications are prefilled from the latest FBS demo snapshot. Enter the broker's round-turn commission, conservative slippage estimate and long/short swap per lot per 24 hours. These are cost assumptions, not performance settings. Do not guess: leave a field blank until verified in your FBS contract details.</p>
+        <form id="backtest-cost-form" class="settings-form">
+          <label>Currency pair<select id="backtest-symbol"><option>EURUSD</option><option>GBPUSD</option><option>USDJPY</option><option>USDCHF</option><option>AUDUSD</option><option>NZDUSD</option><option>USDCAD</option><option>USDCNH</option><option>USDSEK</option></select></label>
+          <div class="broker-details">
+            <div><span>Account currency</span><strong id="backtest-account-currency">—</strong></div>
+            <div><span>Point size / tick size</span><strong id="backtest-point-tick">—</strong></div>
+            <div><span>Tick value (account currency)</span><strong id="backtest-tick-value">—</strong></div>
+            <div><span>Broker lot limits</span><strong id="backtest-lot-limits">—</strong></div>
+          </div>
+          <div class="grid-two">
+            <label>Commission per lot, round turn<input id="backtest-commission" type="number" min="0" step="0.01" placeholder="Required; account currency"></label>
+            <label>Slippage per side (points)<input id="backtest-slippage" type="number" min="0" step="0.1" placeholder="Required; conservative estimate"></label>
+            <label>Long swap per lot / 24h<input id="backtest-swap-long" type="number" step="0.01" placeholder="Required; account currency"></label>
+            <label>Short swap per lot / 24h<input id="backtest-swap-short" type="number" step="0.01" placeholder="Required; account currency"></label>
+          </div>
+          <label class="auto-toggle"><input id="backtest-costs-confirmed" type="checkbox"> I verified these cost values against my FBS demo contract specifications.</label>
+          <button type="submit" id="save-backtest-costs">Save cost profile</button>
+          <p id="backtest-cost-message" class="form-message" role="status" aria-live="polite"></p>
+        </form>
+        <div class="panel-head"><div><p class="eyebrow">PAIR-BY-PAIR GATES</p><h2>Testing eligibility</h2></div></div>
+        <div class="table-wrap"><table class="market-table"><thead><tr><th>Pair</th><th>M5 candles</th><th>Cost profile</th><th>Testing gate</th></tr></thead><tbody id="backtest-readiness-rows"><tr><td colspan="4">Checking candle and cost coverage.</td></tr></tbody></table></div>
+        <p class="notice">The current stage collects verified costs and checks data sufficiency. Strategy execution and ranking stay disabled until the test runner and approved strategy candidates are connected. All testing is offline analysis only.</p>
+      </section>
     </section>
     <footer>FXBot · Demo-first development · Trading involves risk. No returns are guaranteed.</footer>
   </main>
