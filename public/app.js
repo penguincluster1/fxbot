@@ -12,6 +12,7 @@ const settingsMessage = $("settings-message");
 let telemetryTimer = null;
 let marketTimer = null;
 let candleTimer = null;
+let backtestProfiles = new Map();
 
 function message(node, text, kind = "") {
   node.textContent = text;
@@ -178,6 +179,136 @@ async function loadMarketSnapshots(userId) {
   }
 }
 
+async function loadBacktestCostEditor(userId) {
+  const symbol = $("backtest-symbol")?.value || "EURUSD";
+  const [snapshotResult, profileResult, brokerResult] = await Promise.all([
+    supabase.from("market_symbol_snapshots")
+      .select("symbol,point_size,tick_size,tick_value,volume_min,volume_max,volume_step")
+      .eq("user_id", userId).eq("symbol", symbol)
+      .order("captured_at", { ascending: false }).limit(1).maybeSingle(),
+    supabase.from("backtest_cost_profiles").select("*")
+      .eq("user_id", userId).eq("symbol", symbol).maybeSingle(),
+    supabase.from("broker_connections").select("account_currency,broker_server,environment")
+      .eq("user_id", userId).eq("broker", "FBS").eq("platform", "MT5").maybeSingle()
+  ]);
+  if (snapshotResult.error) throw snapshotResult.error;
+  if (profileResult.error) throw profileResult.error;
+  if (brokerResult.error) throw brokerResult.error;
+  const snapshot = snapshotResult.data;
+  const profile = profileResult.data;
+  const broker = brokerResult.data;
+  $("backtest-account-currency").textContent = broker?.account_currency || "Waiting for MT5 heartbeat";
+  $("backtest-point-tick").textContent = snapshot ? Number(snapshot.point_size) + " / " + Number(snapshot.tick_size) : "No MT5 specification";
+  $("backtest-tick-value").textContent = snapshot && broker?.account_currency
+    ? Number(snapshot.tick_value).toFixed(6) + " " + broker.account_currency
+    : "—";
+  $("backtest-lot-limits").textContent = snapshot
+    ? Number(snapshot.volume_min) + " – " + Number(snapshot.volume_max) + " (step " + Number(snapshot.volume_step) + ")"
+    : "—";
+  $("backtest-commission").value = profile?.commission_per_lot_round_turn ?? "";
+  $("backtest-slippage").value = profile?.slippage_points_per_side ?? "";
+  $("backtest-swap-long").value = profile?.swap_long_per_lot_per_24h ?? "";
+  $("backtest-swap-short").value = profile?.swap_short_per_lot_per_24h ?? "";
+  $("backtest-costs-confirmed").checked = profile?.costs_confirmed === true;
+  $("save-backtest-costs").disabled = !snapshot || !broker?.account_currency;
+  if (!snapshot) {
+    message($("backtest-cost-message"), "Waiting for the selected pair's MT5 contract specification.", "error");
+  } else if (broker?.broker_server !== "FBS-Demo" || broker?.environment !== "demo") {
+    message($("backtest-cost-message"), "A verified FBS-Demo connection is required.", "error");
+  } else {
+    message($("backtest-cost-message"), profile?.costs_confirmed
+      ? "Saved cost profile loaded. Recheck values if FBS contract terms change."
+      : "Contract fields loaded. Complete and confirm the missing cost assumptions.");
+  }
+}
+
+async function loadBacktestReadiness(userId) {
+  const body = $("backtest-readiness-rows");
+  if (!body) return;
+  const [coverageResult, profilesResult] = await Promise.all([
+    supabase.from("market_candle_coverage")
+      .select("symbol,candle_count,oldest_candle,newest_candle")
+      .eq("user_id", userId).eq("timeframe", "M5"),
+    supabase.from("backtest_cost_profiles")
+      .select("symbol,costs_confirmed").eq("user_id", userId)
+  ]);
+  body.replaceChildren();
+  if (coverageResult.error || profilesResult.error) {
+    $("backtest-readiness-status").textContent = "Readiness unavailable";
+    const tr=document.createElement("tr"), td=document.createElement("td");
+    td.colSpan=4; td.textContent="Could not read candle coverage or cost profiles."; tr.append(td); body.append(tr);
+    return;
+  }
+  backtestProfiles = new Map((profilesResult.data || []).map(x => [x.symbol, x]));
+  const coverage = new Map((coverageResult.data || []).map(x => [x.symbol, Number(x.candle_count)]));
+  const symbols = ["EURUSD","GBPUSD","USDJPY","USDCHF","AUDUSD","NZDUSD","USDCAD","USDCNH","USDSEK"];
+  let ready = 0;
+  for (const symbol of symbols) {
+    const count = coverage.get(symbol) || 0;
+    const costOk = backtestProfiles.get(symbol)?.costs_confirmed === true;
+    const dataOk = count >= 700;
+    if (dataOk && costOk) ready++;
+    const gate = dataOk && costOk ? "Data and costs ready" : !dataOk && !costOk
+      ? "Need candles and costs" : !dataOk ? "Collect more candles" : "Confirm cost profile";
+    const tr=document.createElement("tr");
+    for (const value of [symbol, count + " / 700", costOk ? "Confirmed" : "Missing", gate]) {
+      const td=document.createElement("td"); td.textContent=value; tr.append(td);
+    }
+    body.append(tr);
+  }
+  $("backtest-readiness-status").textContent = ready + " / 9 pairs meet data and cost gates";
+  $("backtest-readiness-status").className = ready ? "tag green" : "tag";
+}
+
+async function saveBacktestCostProfile(event) {
+  event.preventDefault();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) return message($("backtest-cost-message"), "Please sign in again.", "error");
+  const symbol = $("backtest-symbol").value;
+  const commission = Number($("backtest-commission").value);
+  const slippage = Number($("backtest-slippage").value);
+  const swapLong = Number($("backtest-swap-long").value);
+  const swapShort = Number($("backtest-swap-short").value);
+  if (![commission,slippage,swapLong,swapShort].every(Number.isFinite) ||
+      commission < 0 || slippage < 0 || !$("backtest-costs-confirmed").checked) {
+    return message($("backtest-cost-message"), "Enter all four cost values and confirm that you verified them against FBS contract details.", "error");
+  }
+  $("save-backtest-costs").disabled = true;
+  message($("backtest-cost-message"), "Checking current demo contract specifications…");
+  const [snapshotResult, brokerResult] = await Promise.all([
+    supabase.from("market_symbol_snapshots")
+      .select("point_size,tick_size,tick_value,volume_min,volume_max,volume_step")
+      .eq("user_id", user.id).eq("symbol", symbol)
+      .order("captured_at", { ascending: false }).limit(1).maybeSingle(),
+    supabase.from("broker_connections").select("account_currency,broker_server,environment")
+      .eq("user_id", user.id).eq("broker", "FBS").eq("platform", "MT5").maybeSingle()
+  ]);
+  const snapshot = snapshotResult.data, broker = brokerResult.data;
+  if (snapshotResult.error || brokerResult.error || !snapshot || !broker ||
+      broker.broker_server !== "FBS-Demo" || broker.environment !== "demo") {
+    $("save-backtest-costs").disabled = false;
+    return message($("backtest-cost-message"), "Cannot save: verified FBS-Demo account and current symbol specifications are required.", "error");
+  }
+  const row = {
+    user_id: user.id, symbol, account_currency: broker.account_currency,
+    point_size: snapshot.point_size, tick_size: snapshot.tick_size,
+    tick_value_account_currency: snapshot.tick_value,
+    volume_min: snapshot.volume_min, volume_max: snapshot.volume_max,
+    volume_step: snapshot.volume_step,
+    commission_per_lot_round_turn: commission,
+    slippage_points_per_side: slippage,
+    swap_long_per_lot_per_24h: swapLong,
+    swap_short_per_lot_per_24h: swapShort,
+    costs_confirmed: true, updated_at: new Date().toISOString()
+  };
+  const { error } = await supabase.from("backtest_cost_profiles")
+    .upsert(row, { onConflict: "user_id,symbol" });
+  $("save-backtest-costs").disabled = false;
+  if (error) return message($("backtest-cost-message"), error.message, "error");
+  message($("backtest-cost-message"), "Cost profile saved for " + symbol + ". It will be used only for offline backtesting.", "success");
+  await loadBacktestReadiness(user.id);
+}
+
 async function loadCandleCoverage(userId) {
   const body = $("candle-coverage-rows");
   if (!body) return;
@@ -265,8 +396,13 @@ function startMarketPolling(userId) {
   loadMarketSnapshots(userId).catch(e=>console.error("Market snapshot load failed",e));
   marketTimer=setInterval(()=>loadMarketSnapshots(userId).catch(e=>console.error("Market snapshot refresh failed",e)),15000);
   loadCandleCoverage(userId).catch(e=>console.error("Candle coverage load failed",e));
+  loadBacktestReadiness(userId).catch(e=>console.error("Backtest readiness load failed",e));
+  loadBacktestCostEditor(userId).catch(e=>console.error("Backtest cost editor load failed",e));
   if (candleTimer) clearInterval(candleTimer);
-  candleTimer=setInterval(()=>loadCandleCoverage(userId).catch(e=>console.error("Candle coverage refresh failed",e)),60000);
+  candleTimer=setInterval(()=>{
+    loadCandleCoverage(userId).catch(e=>console.error("Candle coverage refresh failed",e));
+    loadBacktestReadiness(userId).catch(e=>console.error("Backtest readiness refresh failed",e));
+  },60000);
 }
 
 function startTelemetryPolling(userId) {
@@ -316,6 +452,12 @@ $("signup-button").addEventListener("click", async () => {
     message(authMessage, "Account created and demo preferences initialized.", "success");
   } catch (e) { message(authMessage, "Account created, but settings initialization failed: " + e.message, "error"); }
 });
+
+$("backtest-symbol").addEventListener("change", async () => {
+  const { data: { user } } = await supabase.auth.getUser();
+  if (user) loadBacktestCostEditor(user.id).catch(e=>message($("backtest-cost-message"), e.message, "error"));
+});
+$("backtest-cost-form").addEventListener("submit", saveBacktestCostProfile);
 
 $("settings-form").addEventListener("submit", async (event) => {
   event.preventDefault();
