@@ -207,10 +207,13 @@ async function loadBacktestCostEditor(userId) {
     ? Number(snapshot.volume_min) + " – " + Number(snapshot.volume_max) + " (step " + Number(snapshot.volume_step) + ")"
     : "—";
   const swapSpec = snapshot?.specifications || {};
-  const swapModeNames = {0:"Points",1:"Base currency",2:"Interest",3:"Margin currency",4:"Account currency",5:"Reopen current",6:"Reopen bid"};
+  const swapModeNames = {0:"Swaps disabled",1:"Points",2:"Base currency",3:"Margin currency",4:"Account currency",5:"Profit currency",6:"Annual interest on current price",7:"Annual interest on open price",8:"Reopen at close price",9:"Reopen at bid"};
   const swapLabel = swapModeNames[Number(swapSpec.swap_mode)] || "Unknown mode";
+  const baseCurrency = symbol.slice(0,3);
+  const swapUnit = Number(swapSpec.swap_mode) === 2 ? " (" + baseCurrency + " per lot/day; convert to USD)"
+    : Number(swapSpec.swap_mode) === 1 ? " (points; conversion required)" : "";
   const swapText = snapshot && Number.isFinite(Number(swapSpec.swap_long)) && Number.isFinite(Number(swapSpec.swap_short))
-    ? "Long " + swapSpec.swap_long + " · Short " + swapSpec.swap_short + " · " + swapLabel
+    ? "Long " + swapSpec.swap_long + " · Short " + swapSpec.swap_short + " · " + swapLabel + swapUnit
     : "Waiting for MT5 swap specification";
   $("backtest-swap-specification").textContent = swapText;
   $("backtest-commission").value = profile?.commission_per_lot_round_turn ?? "";
