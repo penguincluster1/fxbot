@@ -1,6 +1,6 @@
 #property strict
-#property version   "0.104"
-#property description "FXBot read-only MT5 telemetry. Publishes demo heartbeat and Market Watch quotes/specifications; never trades."
+#property version   "0.105"
+#property description "FXBot read-only MT5 telemetry. Publishes demo heartbeat, Market Watch quotes/specifications and deal-history observations; never trades."
 
 input string BridgeBaseUrl = "http://127.0.0.1:8788";
 input int HeartbeatSeconds = 15;
