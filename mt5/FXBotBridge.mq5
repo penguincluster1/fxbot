@@ -1,5 +1,5 @@
 #property strict
-#property version   "0.105"
+#property version   "0.106"
 #property description "FXBot read-only MT5 telemetry. Publishes demo heartbeat, Market Watch quotes/specifications and deal-history observations; never trades."
 
 input string BridgeBaseUrl = "http://127.0.0.1:8788";
@@ -176,14 +176,15 @@ void SendDealBatch()
       double volume=HistoryDealGetDouble(ticket,DEAL_VOLUME);
       double price=HistoryDealGetDouble(ticket,DEAL_PRICE);
       long deal_time=HistoryDealGetInteger(ticket,DEAL_TIME);
-      if(volume<=0 || price<=0 || deal_time<=0) continue;
+      long deal_time_utc=deal_time-(long)(TimeCurrent()-TimeGMT());
+      if(volume<=0 || price<=0 || deal_time_utc<=0) continue;
       if(added>0) items+=",";
       items+=StringFormat(
          "{\"deal_ticket\":\"%I64d\",\"order_ticket\":\"%I64u\",\"symbol\":\"%s\",\"deal_type\":\"%s\",\"entry_type\":\"%s\",\"volume\":%.4f,\"price\":%.10f,\"profit\":%.8f,\"commission\":%.8f,\"swap\":%.8f,\"fee\":%.8f,\"deal_time\":%I64d}",
          (long)ticket,(long)HistoryDealGetInteger(ticket,DEAL_ORDER),JsonEscape(symbol),
          type==DEAL_TYPE_BUY?"buy":"sell",entry_name,volume,price,
          HistoryDealGetDouble(ticket,DEAL_PROFIT),HistoryDealGetDouble(ticket,DEAL_COMMISSION),
-         HistoryDealGetDouble(ticket,DEAL_SWAP),HistoryDealGetDouble(ticket,DEAL_FEE),deal_time);
+         HistoryDealGetDouble(ticket,DEAL_SWAP),HistoryDealGetDouble(ticket,DEAL_FEE),deal_time_utc);
       added++;
       if(added>=24) break;
    }
