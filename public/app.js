@@ -258,6 +258,56 @@ async function loadBacktestReadiness(userId) {
   }
   $("backtest-readiness-status").textContent = ready + " / 9 pairs meet data and cost gates";
   $("backtest-readiness-status").className = ready ? "tag green" : "tag";
+  const selected=$("backtest-symbol").value;
+  const selectedCount=coverage.get(selected)||0;
+  $("run-backtest-button").disabled=!(selectedCount>=700 && backtestProfiles.get(selected)?.costs_confirmed===true);
+}
+
+
+async function loadBacktestEvaluations(userId) {
+  const body = $("backtest-results-rows");
+  if (!body) return;
+  const { data, error } = await supabase.from("strategy_evaluations")
+    .select("symbol,strategy_key,status,sample_trades,metrics,created_at")
+    .eq("user_id", userId).order("created_at", { ascending: false }).limit(30);
+  body.replaceChildren();
+  if (error) {
+    const tr=document.createElement("tr"),td=document.createElement("td");
+    td.colSpan=6;td.textContent="Could not load saved backtest results.";tr.append(td);body.append(tr);return;
+  }
+  if (!data?.length) {
+    const tr=document.createElement("tr"),td=document.createElement("td");
+    td.colSpan=6;td.textContent="No backtests completed yet.";tr.append(td);body.append(tr);return;
+  }
+  for (const item of data) {
+    const m=item.metrics?.out_of_sample?.metrics || {};
+    const values=[item.symbol,item.strategy_key,item.status.replaceAll("_"," "),
+      Number(item.sample_trades||0),Number(m.net_profit||0).toFixed(2)+" USD",
+      Number(m.max_drawdown_pct||0).toFixed(2)+"%"];
+    const tr=document.createElement("tr");
+    for(const value of values){const td=document.createElement("td");td.textContent=String(value);tr.append(td);}
+    body.append(tr);
+  }
+}
+
+async function runBacktestEvaluation() {
+  const button=$("run-backtest-button"), note=$("backtest-run-message");
+  const symbol=$("backtest-symbol").value;
+  button.disabled=true;
+  message(note,"Running offline walk-forward tests for "+symbol+"…");
+  try {
+    const {data,error}=await supabase.functions.invoke("backtest-evaluate",{body:{symbol}});
+    if(error) throw error;
+    if(data?.error) throw new Error(data.error+(data.candles!==undefined?" ("+data.candles+" / "+(data.required||700)+" candles)":""));
+    message(note,"Completed 3 offline strategy evaluations for "+symbol+". No orders were placed.","success");
+    const {data:{user}}=await supabase.auth.getUser();
+    if(user) await loadBacktestEvaluations(user.id);
+  } catch(e) {
+    const details=e?.context?.body?.error || e?.message || "Backtest could not run.";
+    message(note,"Not run: "+details+". Check candle coverage and confirmed FBS costs.","error");
+  } finally {
+    button.disabled=false;
+  }
 }
 
 async function saveBacktestCostProfile(event) {
@@ -308,6 +358,7 @@ async function saveBacktestCostProfile(event) {
   if (error) return message($("backtest-cost-message"), error.message, "error");
   message($("backtest-cost-message"), "Cost profile saved for " + symbol + ". It will be used only for offline backtesting.", "success");
   await loadBacktestReadiness(user.id);
+  await loadBacktestEvaluations(user.id);
 }
 
 async function loadCandleCoverage(userId) {
@@ -459,6 +510,11 @@ $("backtest-symbol").addEventListener("change", async () => {
   if (user) loadBacktestCostEditor(user.id).catch(e=>message($("backtest-cost-message"), e.message, "error"));
 });
 $("backtest-cost-form").addEventListener("submit", saveBacktestCostProfile);
+$("run-backtest-button").addEventListener("click", runBacktestEvaluation);
+$("backtest-symbol").addEventListener("change", async () => {
+  const {data:{user}}=await supabase.auth.getUser();
+  if(user){try{await loadBacktestCostEditor(user.id);await loadBacktestReadiness(user.id);}catch(e){message($("backtest-cost-message"),e.message,"error");}}
+});
 
 $("settings-form").addEventListener("submit", async (event) => {
   event.preventDefault();
@@ -533,6 +589,7 @@ showSession(session);
 if (session?.user) {
   try {
     await loadSettings(session.user.id);
+    await loadBacktestEvaluations(session.user.id);
     startTelemetryPolling(session.user.id);
   } catch (e) { message(settingsMessage, "Could not load your saved settings: " + e.message, "error"); }
 }
