@@ -13,8 +13,10 @@ function num(v: unknown, key: string, min = 0): number {
   return n;
 }
 function mean(a: number[]) { return a.reduce((s,x)=>s+x,0)/a.length; }
-function rolloverDays(entryTime:string,exitTime:string,multipliers:Record<string,number>={}) {
-  const entry=new Date(entryTime), exit=new Date(exitTime);
+function rolloverDays(entryTime:string,exitTime:string,multipliers:Record<string,number>={},brokerUtcOffsetSeconds=0) {
+  const offsetMs=brokerUtcOffsetSeconds*1000;
+  if(!Number.isFinite(offsetMs)||Math.abs(offsetMs)>14*60*60*1000)throw new Error("invalid_broker_utc_offset");
+  const entry=new Date(Date.parse(entryTime)+offsetMs), exit=new Date(Date.parse(exitTime)+offsetMs);
   if(!Number.isFinite(entry.getTime())||!Number.isFinite(exit.getTime())||exit<=entry)return 0;
   let total=0;
   const day=new Date(Date.UTC(entry.getUTCFullYear(),entry.getUTCMonth(),entry.getUTCDate()+1));
@@ -99,8 +101,7 @@ function runSegment(bars:any[],warmup:any[],name:string,cost:any,risk:any) {
     const move=sig.side==="buy"?exitPrice-entry:entry-exitPrice;
     const gross=move/tick*cost.tick_value_account_currency*volume;
     const commission=cost.commission_per_lot_round_turn*volume;
-    const days=Math.floor((Date.parse(bars[exit].candle_open)-Date.parse(e.candle_open))/86400000);
-    const rolloverUnits=rolloverDays(e.candle_open,bars[exit].candle_open,cost.swap_multipliers);
+    const rolloverUnits=rolloverDays(e.candle_open,bars[exit].candle_open,cost.swap_multipliers,cost.broker_utc_offset_seconds);
     const swap=(sig.side==="buy"?cost.swap_long_per_lot_per_24h:cost.swap_short_per_lot_per_24h)*volume*rolloverUnits;
     const net=gross-commission+swap;
     trades.push({side:sig.side,entry_time:e.candle_open,exit_time:bars[exit].candle_open,volume,exit_reason:reason,gross_pnl:gross,commission,swap,net_pnl:net});
@@ -157,6 +158,8 @@ Deno.serve(async(req:Request)=>{
     const costRow=costRows[0];if(!costRow||costRow.costs_confirmed!==true)return json({error:"confirmed_cost_profile_required",symbol},409);
     const symbolSpec=symbolRows[0]?.specifications||{};
     const swapMultipliers=symbolSpec.swap_multipliers&&typeof symbolSpec.swap_multipliers==="object" ? symbolSpec.swap_multipliers : {};
+    const brokerUtcOffsetSeconds=Number(symbolSpec.broker_utc_offset_seconds);
+    if(!Number.isFinite(brokerUtcOffsetSeconds)||Math.abs(brokerUtcOffsetSeconds)>14*60*60)return json({error:"broker_timezone_offset_missing_refresh_mt5_ea"},409);
     const setting=settings[0]||{};
     if(setting.starting_balance_currency!=="USD")return json({error:"backtest_allocation_must_be_usd"},409);
     const cost={point_size:num(costRow.point_size,"point_size",Number.MIN_VALUE),tick_size:num(costRow.tick_size,"tick_size",Number.MIN_VALUE),
@@ -164,7 +167,7 @@ Deno.serve(async(req:Request)=>{
       volume_min:num(costRow.volume_min,"volume_min",Number.MIN_VALUE),volume_max:num(costRow.volume_max,"volume_max",Number.MIN_VALUE),
       volume_step:num(costRow.volume_step,"volume_step",Number.MIN_VALUE),commission_per_lot_round_turn:num(costRow.commission_per_lot_round_turn,"commission"),
       slippage_points_per_side:num(costRow.slippage_points_per_side,"slippage"),swap_long_per_lot_per_24h:num(costRow.swap_long_per_lot_per_24h,"swap_long"),
-      swap_short_per_lot_per_24h:num(costRow.swap_short_per_lot_per_24h,"swap_short"),swap_multipliers:swapMultipliers};
+      swap_short_per_lot_per_24h:num(costRow.swap_short_per_lot_per_24h,"swap_short"),swap_multipliers:swapMultipliers,broker_utc_offset_seconds:brokerUtcOffsetSeconds};
     const allocation=num(setting.starting_balance_amount??10,"allocation",Number.MIN_VALUE);
     const risk={capital:allocation,risk_pct:num(setting.risk_per_trade_pct??1,"risk_pct",Number.MIN_VALUE),
       max_drawdown_pct:num(setting.daily_loss_limit_pct??4,"max_drawdown",Number.MIN_VALUE)};
