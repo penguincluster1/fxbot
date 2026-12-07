@@ -13,6 +13,22 @@ function num(v: unknown, key: string, min = 0): number {
   return n;
 }
 function mean(a: number[]) { return a.reduce((s,x)=>s+x,0)/a.length; }
+function rolloverDays(entryTime:string,exitTime:string,multipliers:Record<string,number>={}) {
+  const entry=new Date(entryTime), exit=new Date(exitTime);
+  if(!Number.isFinite(entry.getTime())||!Number.isFinite(exit.getTime())||exit<=entry)return 0;
+  let total=0;
+  const day=new Date(Date.UTC(entry.getUTCFullYear(),entry.getUTCMonth(),entry.getUTCDate()+1));
+  const end=Date.UTC(exit.getUTCFullYear(),exit.getUTCMonth(),exit.getUTCDate());
+  const names=["sunday","monday","tuesday","wednesday","thursday","friday","saturday"];
+  while(day.getTime()<=end) {
+    const key=names[day.getUTCDay()];
+    const multiplier=Number(multipliers[key]??1);
+    if(!Number.isFinite(multiplier)||multiplier<0)throw new Error("invalid_swap_rollover_multiplier");
+    total+=multiplier;
+    day.setUTCDate(day.getUTCDate()+1);
+  }
+  return total;
+}
 function ema(a: number[], p: number): number | null {
   if (a.length < p) return null;
   let v = mean(a.slice(0,p)), alpha = 2/(p+1);
@@ -84,7 +100,8 @@ function runSegment(bars:any[],warmup:any[],name:string,cost:any,risk:any) {
     const gross=move/tick*cost.tick_value_account_currency*volume;
     const commission=cost.commission_per_lot_round_turn*volume;
     const days=Math.floor((Date.parse(bars[exit].candle_open)-Date.parse(e.candle_open))/86400000);
-    const swap=(sig.side==="buy"?cost.swap_long_per_lot_per_24h:cost.swap_short_per_lot_per_24h)*volume*days;
+    const rolloverUnits=rolloverDays(e.candle_open,bars[exit].candle_open,cost.swap_multipliers);
+    const swap=(sig.side==="buy"?cost.swap_long_per_lot_per_24h:cost.swap_short_per_lot_per_24h)*volume*rolloverUnits;
     const net=gross-commission+swap;
     trades.push({side:sig.side,entry_time:e.candle_open,exit_time:bars[exit].candle_open,volume,exit_reason:reason,gross_pnl:gross,commission,swap,net_pnl:net});
     equity+=net;i=exit+1;
@@ -129,14 +146,17 @@ Deno.serve(async(req:Request)=>{
     const user=await userRes.json();if(!user?.id)return json({error:"invalid_session"},401);
     const payload=await req.json();const symbol=String(payload.symbol||"").toUpperCase();
     if(!SYMBOLS.includes(symbol))return json({error:"unsupported_symbol"},400);
-    const [broker,settings,costRows]=await Promise.all([
+    const [broker,settings,costRows,symbolRows]=await Promise.all([
       rest("broker_connections?user_id=eq."+user.id+"&broker=eq.FBS&platform=eq.MT5&select=environment,broker_server,account_currency,terminal_connected&limit=1",service),
       rest("bot_settings?user_id=eq."+user.id+"&select=starting_balance_amount,starting_balance_currency,risk_per_trade_pct,daily_loss_limit_pct&limit=1",service),
-      rest("backtest_cost_profiles?user_id=eq."+user.id+"&symbol=eq."+symbol+"&select=*&limit=1",service)
+      rest("backtest_cost_profiles?user_id=eq."+user.id+"&symbol=eq."+symbol+"&select=*&limit=1",service),
+      rest("market_symbol_snapshots?user_id=eq."+user.id+"&symbol=eq."+symbol+"&select=specifications&order=captured_at.desc&limit=1",service)
     ]);
     if(!broker[0]||broker[0].environment!=="demo"||broker[0].broker_server!=="FBS-Demo"||broker[0].account_currency!=="USD")
       return json({error:"verified_fbs_demo_usd_account_required"},409);
     const costRow=costRows[0];if(!costRow||costRow.costs_confirmed!==true)return json({error:"confirmed_cost_profile_required",symbol},409);
+    const symbolSpec=symbolRows[0]?.specifications||{};
+    const swapMultipliers=symbolSpec.swap_multipliers&&typeof symbolSpec.swap_multipliers==="object" ? symbolSpec.swap_multipliers : {};
     const setting=settings[0]||{};
     if(setting.starting_balance_currency!=="USD")return json({error:"backtest_allocation_must_be_usd"},409);
     const cost={point_size:num(costRow.point_size,"point_size",Number.MIN_VALUE),tick_size:num(costRow.tick_size,"tick_size",Number.MIN_VALUE),
@@ -144,7 +164,7 @@ Deno.serve(async(req:Request)=>{
       volume_min:num(costRow.volume_min,"volume_min",Number.MIN_VALUE),volume_max:num(costRow.volume_max,"volume_max",Number.MIN_VALUE),
       volume_step:num(costRow.volume_step,"volume_step",Number.MIN_VALUE),commission_per_lot_round_turn:num(costRow.commission_per_lot_round_turn,"commission"),
       slippage_points_per_side:num(costRow.slippage_points_per_side,"slippage"),swap_long_per_lot_per_24h:num(costRow.swap_long_per_lot_per_24h,"swap_long"),
-      swap_short_per_lot_per_24h:num(costRow.swap_short_per_lot_per_24h,"swap_short")};
+      swap_short_per_lot_per_24h:num(costRow.swap_short_per_lot_per_24h,"swap_short"),swap_multipliers:swapMultipliers};
     const allocation=num(setting.starting_balance_amount??10,"allocation",Number.MIN_VALUE);
     const risk={capital:allocation,risk_pct:num(setting.risk_per_trade_pct??1,"risk_pct",Number.MIN_VALUE),
       max_drawdown_pct:num(setting.daily_loss_limit_pct??4,"max_drawdown",Number.MIN_VALUE)};
