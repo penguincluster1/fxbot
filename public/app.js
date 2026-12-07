@@ -357,8 +357,16 @@ async function runBacktestEvaluation() {
     const {data:{user}}=await supabase.auth.getUser();
     if(user) await loadBacktestEvaluations(user.id);
   } catch(e) {
-    const details=e?.context?.body?.error || e?.message || "Backtest could not run.";
-    message(note,"Not run: "+details+". Check candle coverage and confirmed FBS costs.","error");
+    let details=e?.message || "Backtest could not run.";
+    try {
+      const response=e?.context;
+      if(response && typeof response.json==="function") {
+        const body=await response.json();
+        details=body?.error || body?.message || details;
+        if(body?.candles!==undefined) details += " ("+body.candles+" / "+(body.required||700)+" candles)";
+      }
+    } catch {}
+    message(note,"Not run: "+details,"error");
   } finally {
     button.disabled=false;
   }
