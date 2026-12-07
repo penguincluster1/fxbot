@@ -113,3 +113,18 @@ test("backtest dashboard requires explicit costs and 700 M5 candles before testi
   assert.match(migration, /security_invoker = true/i);
   assert.match(migration, /auth\.uid\(\)/);
 });
+
+
+test("offline backtest runner is authenticated, cost-gated and never executes orders", async () => {
+  const runner = await readFile(new URL("../supabase/functions/backtest-evaluate/index.ts", import.meta.url), "utf8");
+  assert.match(html, /run-backtest-button/);
+  assert.match(html, /backtest-results-rows/);
+  assert.match(app, /functions\.invoke\("backtest-evaluate"/);
+  assert.match(app, /loadBacktestEvaluations/);
+  assert.match(runner, /auth\/v1\/user/);
+  assert.match(runner, /costs_confirmed!==true/);
+  assert.match(runner, /insufficient_history/);
+  assert.match(runner, /execution_enabled:false/);
+  assert.match(runner, /strategy_ranked:false/);
+  assert.doesNotMatch(runner, /OrderSend|trade\/orders/i);
+});
