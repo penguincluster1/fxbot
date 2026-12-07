@@ -1,5 +1,5 @@
 #property strict
-#property version   "0.103"
+#property version   "0.104"
 #property description "FXBot read-only MT5 telemetry. Publishes demo heartbeat and Market Watch quotes/specifications; never trades."
 
 input string BridgeBaseUrl = "http://127.0.0.1:8788";
@@ -159,6 +159,8 @@ void SendMarketBatch()
       double point=SymbolInfoDouble(symbol,SYMBOL_POINT);
       double tick_size=SymbolInfoDouble(symbol,SYMBOL_TRADE_TICK_SIZE);
       double tick_value=SymbolInfoDouble(symbol,SYMBOL_TRADE_TICK_VALUE);
+      double tick_value_profit=SymbolInfoDouble(symbol,SYMBOL_TRADE_TICK_VALUE_PROFIT);
+      double tick_value_loss=SymbolInfoDouble(symbol,SYMBOL_TRADE_TICK_VALUE_LOSS);
       double vol_min=SymbolInfoDouble(symbol,SYMBOL_VOLUME_MIN);
       double vol_max=SymbolInfoDouble(symbol,SYMBOL_VOLUME_MAX);
       double vol_step=SymbolInfoDouble(symbol,SYMBOL_VOLUME_STEP);
@@ -166,15 +168,23 @@ void SendMarketBatch()
       double swap_long=SymbolInfoDouble(symbol,SYMBOL_SWAP_LONG);
       double swap_short=SymbolInfoDouble(symbol,SYMBOL_SWAP_SHORT);
       long swap_mode=SymbolInfoInteger(symbol,SYMBOL_SWAP_MODE);
+      long swap_rollover_3days=SymbolInfoInteger(symbol,SYMBOL_SWAP_ROLLOVER3DAYS);
+      double swap_sunday=SymbolInfoDouble(symbol,SYMBOL_SWAP_SUNDAY);
+      double swap_monday=SymbolInfoDouble(symbol,SYMBOL_SWAP_MONDAY);
+      double swap_tuesday=SymbolInfoDouble(symbol,SYMBOL_SWAP_TUESDAY);
+      double swap_wednesday=SymbolInfoDouble(symbol,SYMBOL_SWAP_WEDNESDAY);
+      double swap_thursday=SymbolInfoDouble(symbol,SYMBOL_SWAP_THURSDAY);
+      double swap_friday=SymbolInfoDouble(symbol,SYMBOL_SWAP_FRIDAY);
+      double swap_saturday=SymbolInfoDouble(symbol,SYMBOL_SWAP_SATURDAY);
       double margin=SymbolInfoDouble(symbol,SYMBOL_MARGIN_INITIAL);
       if(point<=0 || tick_size<=0 || tick_value<=0 || vol_min<=0 || vol_step<=0) continue;
       long trade_mode=SymbolInfoInteger(symbol,SYMBOL_TRADE_MODE);
       if(added>0) items+=",";
       items+=StringFormat(
-         "{\"symbol\":\"%s\",\"bid\":%.10f,\"ask\":%.10f,\"quote_time\":%I64d,\"point_size\":%.10f,\"digits\":%d,\"spread_points\":%.2f,\"tick_size\":%.10f,\"tick_value\":%.10f,\"contract_size\":%.4f,\"swap_long\":%.8f,\"swap_short\":%.8f,\"swap_mode\":%d,\"volume_min\":%.4f,\"volume_max\":%.4f,\"volume_step\":%.4f,\"stops_level_points\":%d,\"trade_mode\":%d,\"margin_required\":%.4f}",
+         "{\"symbol\":\"%s\",\"bid\":%.10f,\"ask\":%.10f,\"quote_time\":%I64d,\"point_size\":%.10f,\"digits\":%d,\"spread_points\":%.2f,\"tick_size\":%.10f,\"tick_value\":%.10f,\"tick_value_profit\":%.10f,\"tick_value_loss\":%.10f,\"contract_size\":%.4f,\"swap_long\":%.8f,\"swap_short\":%.8f,\"swap_mode\":%d,\"swap_rollover_3days\":%d,\"swap_sunday\":%.2f,\"swap_monday\":%.2f,\"swap_tuesday\":%.2f,\"swap_wednesday\":%.2f,\"swap_thursday\":%.2f,\"swap_friday\":%.2f,\"swap_saturday\":%.2f,\"volume_min\":%.4f,\"volume_max\":%.4f,\"volume_step\":%.4f,\"stops_level_points\":%d,\"trade_mode\":%d,\"margin_required\":%.4f}",
          JsonEscape(symbol),tick.bid,tick.ask,(long)tick.time,point,
          (int)SymbolInfoInteger(symbol,SYMBOL_DIGITS),(tick.ask-tick.bid)/point,
-         tick_size,tick_value,contract,swap_long,swap_short,(int)swap_mode,vol_min,vol_max,vol_step,
+         tick_size,tick_value,tick_value_profit,tick_value_loss,contract,swap_long,swap_short,(int)swap_mode,(int)swap_rollover_3days,swap_sunday,swap_monday,swap_tuesday,swap_wednesday,swap_thursday,swap_friday,swap_saturday,vol_min,vol_max,vol_step,
          (int)SymbolInfoInteger(symbol,SYMBOL_TRADE_STOPS_LEVEL),(int)trade_mode,margin);
       added++;
    }
