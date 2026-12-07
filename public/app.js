@@ -335,7 +335,7 @@ async function loadBacktestEvaluations(userId) {
   }
   for (const item of data) {
     const m=item.metrics?.out_of_sample?.metrics || {};
-    const values=[item.symbol,item.strategy_key,item.status.replaceAll("_"," "),
+    const values=[item.symbol,item.strategy_key,String(item.metrics?.status || item.status).replaceAll("_"," "),
       Number(item.sample_trades||0),Number(m.net_profit||0).toFixed(2)+" USD",
       Number(m.max_drawdown_pct||0).toFixed(2)+"%"];
     const tr=document.createElement("tr");
