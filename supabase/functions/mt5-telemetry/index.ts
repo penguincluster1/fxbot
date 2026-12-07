@@ -51,6 +51,35 @@ Deno.serve(async(req:Request)=>{
     if(!res.ok){console.error("market candle upsert failed",res.status,(await res.text()).slice(0,400));return json(502,{error:"market_candle_write_failed"});}
     return json(202,{accepted:true,type:"candle_batch",candles:rows.length});
   }
+  if(p.type==="deal_batch"){
+    if(p.is_demo!==true||p.server!=="FBS-Demo"||p.server_matches!==true) return json(403,{error:"demo_deal_validation_failed"});
+    const login=String(p.login??""), currency=String(p.currency??"");
+    if(!/^\\d{4,20}$/.test(login)||! /^[A-Z]{3}$/.test(currency)) return json(400,{error:"invalid_deal_account"});
+    if(!Array.isArray(p.deals)||p.deals.length<1||p.deals.length>24) return json(400,{error:"invalid_deal_batch"});
+    const supported=new Set(["EURUSD","GBPUSD","USDJPY","USDCHF","AUDUSD","NZDUSD","USDCAD","USDCNH","USDSEK"]);
+    const rows=[];
+    for(const d of p.deals){
+      const ticket=String(d?.deal_ticket??""), order=String(d?.order_ticket??"");
+      const nums=["volume","price","profit","commission","swap","fee","deal_time"];
+      if(!d||!/^\\d{1,20}$/.test(ticket)||(order!==""&&!/^\\d{1,20}$/.test(order))||
+        typeof d.symbol!=="string"||!supported.has(d.symbol)||
+        !["buy","sell"].includes(d.deal_type)||
+        !["in","out","inout","out_by","unknown"].includes(d.entry_type)||
+        nums.some(k=>!Number.isFinite(Number(d[k])))) return json(400,{error:"invalid_deal"});
+      if(Number(d.volume)<=0||Number(d.price)<=0||Number(d.deal_time)<=0||Number(d.deal_time)>Date.now()/1000+300)
+        return json(400,{error:"invalid_deal_values"});
+      rows.push({user_id:userId,broker:"FBS",platform:"MT5",broker_server:"FBS-Demo",account_login:login,
+        deal_ticket:ticket,order_ticket:order||null,symbol:d.symbol,deal_type:d.deal_type,entry_type:d.entry_type,
+        volume:Number(d.volume),price:Number(d.price),profit:Number(d.profit),commission:Number(d.commission),
+        swap:Number(d.swap),fee:Number(d.fee),account_currency:currency,
+        deal_time:new Date(Number(d.deal_time)*1000).toISOString(),observed_at:new Date().toISOString()});
+    }
+    const res=await fetch(`${base}/rest/v1/trade_execution_observations?on_conflict=user_id,deal_ticket`,{method:"POST",
+      headers:{"Content-Type":"application/json","apikey":key,"Authorization":`Bearer ${key}`,
+        "Prefer":"resolution=merge-duplicates,return=minimal"},body:JSON.stringify(rows)});
+    if(!res.ok){console.error("demo deal upsert failed",res.status,(await res.text()).slice(0,400));return json(502,{error:"demo_deal_write_failed"});}
+    return json(202,{accepted:true,type:"deal_batch",deals:rows.length});
+  }
   const login=String(p.login??""), server=p.server, currency=String(p.currency??"");
   const balance=Number(p.balance), equity=Number(p.equity), positions=Number(p.open_positions), connected=p.terminal_connected===true;
   if(p.is_demo!==true||server!=="FBS-Demo"||p.server_matches!==true)return json(403,{error:"demo_account_validation_failed"});
