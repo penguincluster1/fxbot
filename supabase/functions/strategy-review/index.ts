@@ -41,8 +41,8 @@ Deno.serve(async(req:Request)=>{
   const brokers=await rest("broker_connections?user_id=eq."+user.id+"&broker=eq.FBS&platform=eq.MT5&select=environment,broker_server,account_currency,terminal_connected&limit=1",service,"broker_connections");
   if(!brokers[0]||brokers[0].environment!=="demo"||brokers[0].broker_server!=="FBS-Demo"||brokers[0].account_currency!=="USD")return json({error:"verified_fbs_demo_usd_account_required"},409);
   const [snapshots,candles]=await Promise.all([
-   rest("market_symbol_snapshots?user_id=eq."+user.id+"&select=symbol,bid,ask,point_size,digits,spread_points,trade_mode,captured_at&order=captured_at.desc&limit=100"),
-   rest("market_candles?user_id=eq."+user.id+"&timeframe=eq.M5&select=symbol,candle_open,open,high,low,close,spread_points&order=candle_open.desc&limit=12000")
+   rest("market_symbol_snapshots?user_id=eq."+user.id+"&select=symbol,bid,ask,point_size,digits,spread_points,trade_mode,captured_at&order=captured_at.desc&limit=100",service,"market_symbol_snapshots"),
+   rest("market_candles?user_id=eq."+user.id+"&timeframe=eq.M5&select=symbol,candle_open,open,high,low,close,spread_points&order=candle_open.desc&limit=12000",service,"market_candles")
   ]);
   const latest=new Map<string,any>();for(const s of snapshots){const k=String(s.symbol||"").toUpperCase();if(SYMBOLS.includes(k)&&!latest.has(k))latest.set(k,s);}
   const grouped=new Map<string,any[]>();for(const b of candles){const k=String(b.symbol||"").toUpperCase();if(!SYMBOLS.includes(k))continue;if(!grouped.has(k))grouped.set(k,[]);const a=grouped.get(k)!;if(a.length<120)a.push(b);}
