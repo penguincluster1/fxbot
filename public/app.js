@@ -216,10 +216,20 @@ async function loadBacktestCostEditor(userId) {
     ? "Long " + swapSpec.swap_long + " · Short " + swapSpec.swap_short + " · " + swapLabel + swapUnit
     : "Waiting for MT5 swap specification";
   $("backtest-swap-specification").textContent = swapText;
-  $("backtest-commission").value = profile?.commission_per_lot_round_turn ?? "";
+  $("backtest-commission").value = profile?.commission_per_lot_round_turn ?? "0";
   $("backtest-slippage").value = profile?.slippage_points_per_side ?? "";
-  $("backtest-swap-long").value = profile?.swap_long_per_lot_per_24h ?? "";
-  $("backtest-swap-short").value = profile?.swap_short_per_lot_per_24h ?? "";
+  const pointSize = Number(snapshot?.point_size), tickSize = Number(snapshot?.tick_size);
+  const tickValue = Number(snapshot?.tick_value), swapMode = Number(swapSpec.swap_mode);
+  const swapToAccountCurrency = (raw) => {
+    const value = Number(raw);
+    if (!Number.isFinite(value)) return "";
+    if (swapMode === 1 && pointSize > 0 && tickSize > 0 && tickValue > 0)
+      return (value * pointSize / tickSize * tickValue).toFixed(2);
+    if (swapMode === 4) return value.toFixed(2);
+    return "";
+  };
+  $("backtest-swap-long").value = profile?.swap_long_per_lot_per_24h ?? swapToAccountCurrency(swapSpec.swap_long);
+  $("backtest-swap-short").value = profile?.swap_short_per_lot_per_24h ?? swapToAccountCurrency(swapSpec.swap_short);
   $("backtest-costs-confirmed").checked = profile?.costs_confirmed === true;
   $("save-backtest-costs").disabled = !snapshot || !broker?.account_currency;
   if (!snapshot) {
@@ -260,9 +270,10 @@ async function loadBacktestReadiness(userId) {
     const dataOk = count >= 700;
     if (dataOk && costOk) ready++;
     const gate = dataOk && costOk ? "Data and costs ready" : !dataOk && !costOk
-      ? "Need candles and costs" : !dataOk ? "Collect more candles" : "Confirm cost profile";
+      ? "Need candles and costs" : !dataOk ? "Collect more candles" : "Costs saved · verify";
     const tr=document.createElement("tr");
-    for (const value of [symbol, count + " / 700", costOk ? "Confirmed" : "Missing", gate]) {
+    const costStatus = backtestProfiles.get(symbol) ? (costOk ? "Verified" : "Saved · unverified") : "Missing";
+    for (const value of [symbol, count + " / 700", costStatus, gate]) {
       const td=document.createElement("td"); td.textContent=value; tr.append(td);
     }
     body.append(tr);
@@ -332,8 +343,8 @@ async function saveBacktestCostProfile(event) {
   const swapShort = Number($("backtest-swap-short").value);
   if (["backtest-commission","backtest-slippage","backtest-swap-long","backtest-swap-short"].some(id => $(id).value.trim() === "") ||
       ![commission,slippage,swapLong,swapShort].every(Number.isFinite) ||
-      commission < 0 || slippage < 0 || !$("backtest-costs-confirmed").checked) {
-    return message($("backtest-cost-message"), "Enter all four cost values and confirm that you verified them against FBS contract details.", "error");
+      commission < 0 || slippage < 0) {
+    return message($("backtest-cost-message"), "Enter all four cost values. You can save an unverified profile; backtesting stays locked until you verify the costs.", "error");
   }
   $("save-backtest-costs").disabled = true;
   message($("backtest-cost-message"), "Checking current demo contract specifications…");
@@ -361,13 +372,15 @@ async function saveBacktestCostProfile(event) {
     slippage_points_per_side: slippage,
     swap_long_per_lot_per_24h: swapLong,
     swap_short_per_lot_per_24h: swapShort,
-    costs_confirmed: true, updated_at: new Date().toISOString()
+    costs_confirmed: $("backtest-costs-confirmed").checked, updated_at: new Date().toISOString()
   };
   const { error } = await supabase.from("backtest_cost_profiles")
     .upsert(row, { onConflict: "user_id,symbol" });
   $("save-backtest-costs").disabled = false;
   if (error) return message($("backtest-cost-message"), error.message, "error");
-  message($("backtest-cost-message"), "Cost profile saved for " + symbol + ". It will be used only for offline backtesting.", "success");
+  message($("backtest-cost-message"), $("backtest-costs-confirmed").checked
+    ? "Verified cost profile saved for " + symbol + ". It is available for offline backtesting only."
+    : "Cost profile saved for " + symbol + " as unverified. Backtesting remains locked until you verify the costs.", "success");
   await loadBacktestReadiness(user.id);
   await loadBacktestEvaluations(user.id);
 }
