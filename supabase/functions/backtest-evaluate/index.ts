@@ -189,7 +189,7 @@ Deno.serve(async(req:Request)=>{
         assumptions:"M5 OHLC bid bars; next-bar entries; conservative stop-first when SL and TP touch same bar; estimated costs"};
       await rest("strategy_evaluations",service,"POST",[{user_id:user.id,symbol,timeframe:"M5",strategy_key:key,
         score:null,sample_trades:result.out_of_sample.metrics.trade_count,metrics,
-        tested_from:bars[0].candle_open,tested_to:bars[bars.length-1].candle_open,status:result.status}]);
+        tested_from:bars[0].candle_open,tested_to:bars[bars.length-1].candle_open,status:"complete"}]);
       results.push({strategy_key:key,...result});
     }
     return json({symbol,candles:bars.length,execution_enabled:false,results});
