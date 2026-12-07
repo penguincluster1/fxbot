@@ -54,14 +54,14 @@ Deno.serve(async(req:Request)=>{
   if(p.type==="deal_batch"){
     if(p.is_demo!==true||p.server!=="FBS-Demo"||p.server_matches!==true) return json(403,{error:"demo_deal_validation_failed"});
     const login=String(p.login??""), currency=String(p.currency??"");
-    if(!/^\\d{4,20}$/.test(login)||! /^[A-Z]{3}$/.test(currency)) return json(400,{error:"invalid_deal_account"});
+    if(!/^\d{4,20}$/.test(login)||! /^[A-Z]{3}$/.test(currency)) return json(400,{error:"invalid_deal_account"});
     if(!Array.isArray(p.deals)||p.deals.length<1||p.deals.length>24) return json(400,{error:"invalid_deal_batch"});
     const supported=new Set(["EURUSD","GBPUSD","USDJPY","USDCHF","AUDUSD","NZDUSD","USDCAD","USDCNH","USDSEK"]);
     const rows=[];
     for(const d of p.deals){
       const ticket=String(d?.deal_ticket??""), order=String(d?.order_ticket??"");
       const nums=["volume","price","profit","commission","swap","fee","deal_time"];
-      if(!d||!/^\\d{1,20}$/.test(ticket)||(order!==""&&!/^\\d{1,20}$/.test(order))||
+      if(!d||!/^\d{1,20}$/.test(ticket)||(order!==""&&!/^\d{1,20}$/.test(order))||
         typeof d.symbol!=="string"||!supported.has(d.symbol)||
         !["buy","sell"].includes(d.deal_type)||
         !["in","out","inout","out_by","unknown"].includes(d.entry_type)||
