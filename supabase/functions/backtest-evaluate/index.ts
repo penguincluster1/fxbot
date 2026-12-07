@@ -1,7 +1,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 
 const SYMBOLS = ["EURUSD"];
-const MIN_TRAIN = 500, MIN_TEST = 200, MIN_TRADES = 30;
+const MIN_TRAIN = 500, MIN_TEST = 100, WALK_FORWARD_FOLDS = 3, MIN_TRADES = 30;
 const CORS = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, apikey, x-client-info, content-type", "Access-Control-Allow-Methods": "POST, OPTIONS" };
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), {
   status, headers: { ...CORS, "Content-Type": "application/json", "Cache-Control": "no-store" }
@@ -109,29 +109,45 @@ function runSegment(bars:any[],warmup:any[],name:string,cost:any,risk:any) {
     const rolloverUnits=rolloverDays(e.candle_open,bars[exit].candle_open,cost.swap_multipliers,cost.broker_utc_offset_seconds);
     const swap=(sig.side==="buy"?cost.swap_long_per_lot_per_24h:cost.swap_short_per_lot_per_24h)*volume*rolloverUnits;
     const net=gross-commission+swap;
-    trades.push({side:sig.side,entry_time:e.candle_open,exit_time:bars[exit].candle_open,volume,exit_reason:reason,gross_pnl:gross,commission,swap,net_pnl:net});
+    trades.push({side:sig.side,entry_time:e.candle_open,exit_time:bars[exit].candle_open,entry_price:entry,exit_price:exitPrice,volume,exit_reason:reason,gross_pnl:gross,commission,swap,net_pnl:net});
     equity+=net;i=exit+1;
   }
-  let peak=risk.capital,dd=0,gp=0,gl=0;
-  for(const t of trades){if(t.net_pnl>0)gp+=t.net_pnl;else gl+=Math.abs(t.net_pnl);}
-  let eq=risk.capital; for(const t of trades){eq+=t.net_pnl;peak=Math.max(peak,eq);if(peak>0)dd=Math.max(dd,(peak-eq)/peak*100);}
+  return summarizeTrades(trades,risk.capital);
+}
+function summarizeTrades(trades:any[],capital:number) {
+  let peak=capital,dd=0,gp=0,gl=0,eq=capital;
+  for(const t of trades){
+    if(t.net_pnl>0)gp+=t.net_pnl;else gl+=Math.abs(t.net_pnl);
+    eq+=t.net_pnl;peak=Math.max(peak,eq);if(peak>0)dd=Math.max(dd,(peak-eq)/peak*100);
+  }
   const net=trades.reduce((s,t)=>s+t.net_pnl,0);
   return {trade_count:trades.length,win_rate_pct:trades.length?trades.filter(t=>t.net_pnl>0).length/trades.length*100:0,
-    net_profit:net,ending_equity:risk.capital+net,profit_factor:gl?gp/gl:null,expectancy_per_trade:trades.length?net/trades.length:0,
-    max_drawdown_pct:dd,gross_profit:gp,gross_loss:gl,commission_paid:trades.reduce((s,t)=>s+t.commission,0),swap_net:trades.reduce((s,t)=>s+t.swap,0)};
+    net_profit:net,ending_equity:capital+net,profit_factor:gl?gp/gl:null,expectancy_per_trade:trades.length?net/trades.length:0,
+    max_drawdown_pct:dd,gross_profit:gp,gross_loss:gl,commission_paid:trades.reduce((s,t)=>s+t.commission,0),
+    swap_net:trades.reduce((s,t)=>s+t.swap,0),trades};
 }
 function evaluate(bars:any[],name:string,cost:any,risk:any) {
-  const cut=Math.floor(bars.length*0.7), train=bars.slice(0,cut), test=bars.slice(cut);
-  if(train.length<MIN_TRAIN||test.length<MIN_TEST)throw new Error("insufficient_history_for_walk_forward");
-  const ins=runSegment(train,[],name,cost,risk), oos=runSegment(test,train,name,cost,risk);
+  const folds:any[]=[],allTrain:any[]=[],allOos:any[]=[];
+  for(let fold=0;fold<WALK_FORWARD_FOLDS;fold++){
+    const trainEnd=MIN_TRAIN+fold*MIN_TEST, testEnd=trainEnd+MIN_TEST;
+    if(testEnd>bars.length)throw new Error("insufficient_history_for_rolling_walk_forward");
+    const train=bars.slice(trainEnd-MIN_TRAIN,trainEnd),test=bars.slice(trainEnd,testEnd);
+    const ins=runSegment(train,[],name,cost,risk),oos=runSegment(test,train,name,cost,risk);
+    allTrain.push(...ins.trades);allOos.push(...oos.trades);
+    folds.push({fold:fold+1,training:{from:train[0].candle_open,to:train[train.length-1].candle_open,candles:train.length,metrics:{...ins,trades:undefined}},
+      out_of_sample:{from:test[0].candle_open,to:test[test.length-1].candle_open,candles:test.length,metrics:{...oos,trades:undefined},trades:oos.trades}});
+  }
+  const ins=summarizeTrades(allTrain,risk.capital),oos=summarizeTrades(allOos,risk.capital);
   const enough=ins.trade_count>=MIN_TRADES&&oos.trade_count>=MIN_TRADES;
   const pfPass=oos.profit_factor===null?oos.gross_profit>0:oos.profit_factor>1;
   const pass=enough&&oos.net_profit>0&&pfPass&&oos.max_drawdown_pct<=risk.max_drawdown_pct;
   return {status:!enough?"insufficient_trade_sample":pass?"eligible_for_demo_forward_test":"not_validated",
-    execution_enabled:false,strategy_ranked:false,
-    validation_rules:{minimum_train_candles:MIN_TRAIN,minimum_oos_candles:MIN_TEST,minimum_trades_each_segment:MIN_TRADES,
+    execution_enabled:false,strategy_ranked:false,walk_forward_method:"3 non-overlapping 100-candle OOS folds; each fold uses the immediately preceding 500 candles for training",
+    validation_rules:{folds:WALK_FORWARD_FOLDS,minimum_train_candles:MIN_TRAIN,minimum_oos_candles_per_fold:MIN_TEST,
+      minimum_trades_train_total:MIN_TRADES,minimum_trades_oos_total:MIN_TRADES,
       oos_net_profit_positive:true,oos_profit_factor_above:1,oos_drawdown_limit_pct:risk.max_drawdown_pct},
-    train:{candles:train.length,metrics:ins},out_of_sample:{candles:test.length,metrics:oos}};
+    train:{candles:MIN_TRAIN*WALK_FORWARD_FOLDS,metrics:ins},out_of_sample:{candles:MIN_TEST*WALK_FORWARD_FOLDS,metrics:oos},
+    folds};
 }
 async function rest(path:string,service:string,method="GET",body?:unknown) {
   const base=Deno.env.get("SUPABASE_URL")!;
@@ -177,7 +193,7 @@ Deno.serve(async(req:Request)=>{
     const risk={capital:allocation,risk_pct:num(setting.risk_per_trade_pct??1,"risk_pct",Number.MIN_VALUE),
       max_drawdown_pct:num(setting.daily_loss_limit_pct??4,"max_drawdown",Number.MIN_VALUE)};
     const candleRows=await rest("market_candles?user_id=eq."+user.id+"&symbol=eq."+symbol+"&timeframe=eq.M5&select=candle_open,open,high,low,close,tick_volume,spread_points&order=candle_open.asc&limit=5000",service);
-    if(candleRows.length<MIN_TRAIN+MIN_TEST)return json({error:"insufficient_history",symbol,candles:candleRows.length,required:700},409);
+    if(candleRows.length<MIN_TRAIN+WALK_FORWARD_FOLDS*MIN_TEST)return json({error:"insufficient_history",symbol,candles:candleRows.length,required:800},409);
     const bars=candleRows.map((b:any)=>({...b,open:num(b.open,"open",Number.MIN_VALUE),high:num(b.high,"high",Number.MIN_VALUE),
       low:num(b.low,"low",Number.MIN_VALUE),close:num(b.close,"close",Number.MIN_VALUE),spread_points:num(b.spread_points,"spread",0)}));
     for(let i=1;i<bars.length;i++)if(Date.parse(bars[i].candle_open)<=Date.parse(bars[i-1].candle_open))throw new Error("candles_not_chronological");
@@ -186,7 +202,7 @@ Deno.serve(async(req:Request)=>{
       const result=evaluate(bars,key,cost,risk);
       const metrics={...result,account_currency:"USD",allocation_usd:allocation,cost_profile_updated_at:costRow.updated_at,
         data_candles:bars.length,first_candle:bars[0].candle_open,last_candle:bars[bars.length-1].candle_open,
-        assumptions:"M5 OHLC bid bars; next-bar entries; conservative stop-first when SL and TP touch same bar; estimated costs"};
+        assumptions:"M5 OHLC bid bars; next-bar entries; conservative stop-first when SL and TP touch same bar; estimated costs; rolling walk-forward OOS folds"};
       await rest("strategy_evaluations",service,"POST",[{user_id:user.id,symbol,timeframe:"M5",strategy_key:key,
         score:null,sample_trades:result.out_of_sample.metrics.trade_count,metrics,
         tested_from:bars[0].candle_open,tested_to:bars[bars.length-1].candle_open,status:"complete"}]);
