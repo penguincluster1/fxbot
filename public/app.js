@@ -286,6 +286,37 @@ async function loadBacktestReadiness(userId) {
 }
 
 
+
+async function runStrategyReview() {
+  const button=$("run-strategy-review"), note=$("strategy-review-message"), body=$("strategy-review-rows");
+  button.disabled=true; message(note,"Reviewing latest completed M5 candles across the supported FX watchlist…");
+  try {
+    const {data,error}=await supabase.functions.invoke("strategy-review",{body:{}});
+    if(error) throw error;
+    if(data?.error) throw new Error(data.error);
+    body.replaceChildren();
+    let candidates=0;
+    for(const pair of (data.results||[])) for(const item of pair.strategies||[]) {
+      const signal=item.signal;
+      if(signal)candidates++;
+      const status=signal ? signal.side.toUpperCase()+" candidate" : item.status==="filtered" ? "Filtered" : "No trigger";
+      const details=signal
+        ? "Reference "+Number(signal.reference_close).toString()+" · SL "+Number(signal.stop_points).toFixed(1)+" pts · TP "+Number(signal.target_points).toFixed(1)+" pts"
+        : (item.reasons||[]).join(", ").replaceAll("_"," ");
+      const tr=document.createElement("tr");
+      for(const value of [pair.symbol,item.strategy_key,status,details,pair.candles+" M5 bars"]) {
+        const td=document.createElement("td");td.textContent=String(value);tr.append(td);
+      }
+      body.append(tr);
+    }
+    message(note,"Review complete: "+candidates+" candidate signal(s). These are research flags only; no orders were placed.","success");
+    $("strategy-review-updated").textContent="Updated "+new Date(data.as_of).toLocaleString();
+  } catch(e) {
+    const details=e?.context?.body?.error || e?.message || "Review unavailable.";
+    message(note,"Review not run: "+details,"error");
+  } finally { button.disabled=false; }
+}
+
 async function loadBacktestEvaluations(userId) {
   const body = $("backtest-results-rows");
   if (!body) return;
@@ -535,6 +566,7 @@ $("backtest-symbol").addEventListener("change", async () => {
 });
 $("backtest-cost-form").addEventListener("submit", saveBacktestCostProfile);
 $("run-backtest-button").addEventListener("click", runBacktestEvaluation);
+$("run-strategy-review").addEventListener("click", runStrategyReview);
 $("backtest-symbol").addEventListener("change", async () => {
   const {data:{user}}=await supabase.auth.getUser();
   if(user){try{await loadBacktestCostEditor(user.id);await loadBacktestReadiness(user.id);}catch(e){message($("backtest-cost-message"),e.message,"error");}}
