@@ -191,8 +191,9 @@ void SendMarketBatch()
    g_market_valid=added;
    PrintFormat("FXBot market batch prepared: selected=%d valid=%d",total,added);
    if(added==0) return;
+   int server_utc_offset_seconds=(int)(TimeCurrent()-TimeGMT());
    string payload=StringFormat(
-      "{\"type\":\"market_batch\",\"login\":%I64d,\"server\":\"FBS-Demo\",\"is_demo\":true,\"server_matches\":true,\"symbols\":[%s]}",
-      AccountInfoInteger(ACCOUNT_LOGIN),items);
+      "{\"type\":\"market_batch\",\"login\":%I64d,\"server\":\"FBS-Demo\",\"is_demo\":true,\"server_matches\":true,\"broker_utc_offset_seconds\":%d,\"symbols\":[%s]}",
+      AccountInfoInteger(ACCOUNT_LOGIN),server_utc_offset_seconds,items);
    PostJson("/mt5/market",payload);
 }
