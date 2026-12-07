@@ -52,7 +52,7 @@ Deno.serve(async(req:Request)=>{
    const captured=s?Date.parse(s.captured_at):NaN,age=Number.isFinite(captured)?Math.max(0,(Date.now()-captured)/1000):null;
    const point=s?n(s.point_size):null,digits=s?n(s.digits):null,spread=s?n(s.spread_points):null;
    const pip=point&&[3,5].includes(Number(digits))?point*10:point;
-   const spreadPips=point!==null&&pip?point*spread!/pip:null;
+   const spreadPips=point!==null&&spread!==null&&pip?point*spread/pip:null;
    const reasons:string[]=[];
    if(!s)reasons.push("waiting_for_market_quote");
    else {if(age===null||age>30)reasons.push("quote_stale");if(!(n(s.bid)!==null&&n(s.bid)!>0&&n(s.ask)!==null&&n(s.ask)!>=n(s.bid)!))reasons.push("invalid_bid_ask");
