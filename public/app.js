@@ -100,6 +100,7 @@ async function loadSettings(userId) {
   $("starting-balance").value = Number(data.starting_balance_amount);
   $("starting-currency").value = data.starting_balance_currency || "USD";
   updateAllocationDisplay();
+  await Promise.allSettled([loadBacktestCostEditor(userId), loadBacktestReadiness(userId), loadBacktestEvaluations(userId)]);
 }
 
 async function loadBrokerTelemetry(userId) {
