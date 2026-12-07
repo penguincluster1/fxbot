@@ -312,7 +312,8 @@ async function runStrategyReview() {
     message(note,"Review complete: "+candidates+" candidate signal(s). These are research flags only; no orders were placed.","success");
     $("strategy-review-updated").textContent="Updated "+new Date(data.as_of).toLocaleString();
   } catch(e) {
-    const details=e?.context?.body?.error || e?.message || "Review unavailable.";
+    let details=e?.context?.body?.error || e?.message || "Review unavailable.";
+    if(e?.context?.json) { try { const body=await e.context.json(); if(body?.error) details=body.error; } catch {} }
     message(note,"Review not run: "+details,"error");
   } finally { button.disabled=false; }
 }
