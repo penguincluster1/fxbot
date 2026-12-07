@@ -29,7 +29,7 @@ function signal(key:string,bars:any[],point:number):any|null{
   if(now!==null&&prev!==null&&prev>70&&now<=70)return {side:"sell",stop_points:a*1.25,target_points:a*1.5};}
  return null;
 }
-async function rest(path:string,service:string){const base=Deno.env.get("SUPABASE_URL")!;const r=await fetch(base+"/rest/v1/"+path,{headers:{apikey:service,Authorization:"Bearer "+service}});const t=await r.text();if(!r.ok)throw new Error("database_request_failed_"+r.status);return t?JSON.parse(t):[];}
+async function rest(path:string,service:string,label:string){const base=Deno.env.get("SUPABASE_URL")!;const r=await fetch(base+"/rest/v1/"+path,{headers:{apikey:service,Authorization:"Bearer "+service}});const t=await r.text();if(!r.ok){console.error("strategy_review_db_error",label,r.status,t.slice(0,1200));throw new Error("database_"+label+"_http_"+r.status+": "+t.slice(0,500));}try{return t?JSON.parse(t):[];}catch{throw new Error("database_"+label+"_invalid_json");}}
 Deno.serve(async(req:Request)=>{
  if(req.method==="OPTIONS")return new Response("ok",{headers:CORS});
  if(req.method!=="POST")return json({error:"method_not_allowed"},405);
@@ -38,7 +38,7 @@ Deno.serve(async(req:Request)=>{
   const base=Deno.env.get("SUPABASE_URL")!,anon=Deno.env.get("SUPABASE_ANON_KEY")!,service=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
   const ur=await fetch(base+"/auth/v1/user",{headers:{apikey:anon,Authorization:auth}});if(!ur.ok)return json({error:"invalid_session"},401);
   const user=await ur.json();if(!user?.id)return json({error:"invalid_session"},401);
-  const brokers=await rest("broker_connections?user_id=eq."+user.id+"&broker=eq.FBS&platform=eq.MT5&select=environment,broker_server,account_currency,terminal_connected&limit=1",service);
+  const brokers=await rest("broker_connections?user_id=eq."+user.id+"&broker=eq.FBS&platform=eq.MT5&select=environment,broker_server,account_currency,terminal_connected&limit=1",service,"broker_connections");
   if(!brokers[0]||brokers[0].environment!=="demo"||brokers[0].broker_server!=="FBS-Demo"||brokers[0].account_currency!=="USD")return json({error:"verified_fbs_demo_usd_account_required"},409);
   const [snapshots,candles]=await Promise.all([
    rest("market_symbol_snapshots?user_id=eq."+user.id+"&select=symbol,bid,ask,point_size,digits,spread_points,trade_mode,captured_at&order=captured_at.desc&limit=100"),
@@ -67,5 +67,5 @@ Deno.serve(async(req:Request)=>{
    results.push({symbol,status:reasons.length?"filtered":"reviewed",spread_pips:spreadPips===null?null:Number(spreadPips.toFixed(2)),quote_age_seconds:age===null?null:Number(age.toFixed(1)),candles:history.length,strategies:strategyRows});
   }
   return json({as_of:new Date().toISOString(),timeframe:"M5",execution_enabled:false,orders_placed:false,results});
- }catch(e){return json({error:String((e as Error)?.message||e)},400);}
+ }catch(e){console.error("strategy_review_failed",String((e as Error)?.message||e));return json({error:String((e as Error)?.message||e)},500);}
 });
