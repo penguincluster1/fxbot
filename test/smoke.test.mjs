@@ -152,3 +152,18 @@ test("demo execution observations are read-only, demo-scoped and deduplicated", 
   assert.match(migration, /enable row level security/i);
   assert.match(migration, /Users read own demo execution observations/);
 });
+
+test("strategy review is authenticated, completed-candle only and never executes orders", async () => {
+  const html = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
+  const app = await readFile(new URL("../public/app.js", import.meta.url), "utf8");
+  const review = await readFile(new URL("../supabase/functions/strategy-review/index.ts", import.meta.url), "utf8");
+  assert.match(html, /strategy-review-rows/);
+  assert.match(app, /functions\.invoke\("strategy-review"/);
+  assert.match(review, /auth\/v1\/user/);
+  assert.match(review, /broker_server!=="FBS-Demo"/);
+  assert.match(review, /timeframe=eq\.M5/);
+  assert.match(review, /execution_enabled:false/);
+  assert.match(review, /orders_placed:false/);
+  assert.doesNotMatch(review, /OrderSend|trade\/orders/i);
+});
+
