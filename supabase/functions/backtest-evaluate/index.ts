@@ -1,0 +1,168 @@
+import "jsr:@supabase/functions-js/edge-runtime.d.ts";
+
+const SYMBOLS = ["EURUSD","GBPUSD","USDJPY","USDCHF","AUDUSD","NZDUSD","USDCAD","USDCNH","USDSEK"];
+const MIN_TRAIN = 500, MIN_TEST = 200, MIN_TRADES = 30;
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), {
+  status, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" }
+});
+
+function num(v: unknown, key: string, min = 0): number {
+  const n = Number(v);
+  if (v === null || v === undefined || v === "" || !Number.isFinite(n) || n < min) throw new Error("invalid_" + key);
+  return n;
+}
+function mean(a: number[]) { return a.reduce((s,x)=>s+x,0)/a.length; }
+function ema(a: number[], p: number): number | null {
+  if (a.length < p) return null;
+  let v = mean(a.slice(0,p)), alpha = 2/(p+1);
+  for (const x of a.slice(p)) v = alpha*x+(1-alpha)*v;
+  return v;
+}
+function atr(bars: any[], point: number, p=14): number | null {
+  if (bars.length < p+1) return null;
+  const xs = bars.slice(-p).map((b:any,i:number)=>{
+    const prev = i ? Number(bars[bars.length-p+i-1].close) : Number(bars[bars.length-p-1].close);
+    return Math.max(Number(b.high)-Number(b.low),Math.abs(Number(b.high)-prev),Math.abs(Number(b.low)-prev));
+  });
+  const v=mean(xs)/point;
+  return Number.isFinite(v)&&v>0?v:null;
+}
+function signalFor(name:string,bars:any[],point:number):any|null {
+  const c=bars.map(b=>Number(b.close)), a=atr(bars,point);
+  if (!a) return null;
+  if (name==="sma_10_30_atr" && c.length>=32) {
+    const f=mean(c.slice(-10)), s=mean(c.slice(-30)), fp=mean(c.slice(-11,-1)), sp=mean(c.slice(-31,-1));
+    if(fp<=sp&&f>s)return {side:"buy",sl:a*1.5,tp:a*2};
+    if(fp>=sp&&f<s)return {side:"sell",sl:a*1.5,tp:a*2};
+  }
+  if(name==="ema_8_21_atr"&&c.length>=36) {
+    const f=ema(c,8)!,s=ema(c,21)!,fp=ema(c.slice(0,-1),8)!,sp=ema(c.slice(0,-1),21)!;
+    if(fp<=sp&&f>s)return {side:"buy",sl:a*1.5,tp:a*2};
+    if(fp>=sp&&f<s)return {side:"sell",sl:a*1.5,tp:a*2};
+  }
+  if(name==="rsi_14_reentry"&&c.length>=17) {
+    const rsi=(v:number[])=>{const d=v.slice(1).map((x,i)=>x-v[i]).slice(-14);const g=mean(d.map(x=>Math.max(0,x))),l=mean(d.map(x=>Math.max(0,-x)));return l===0?100:100-100/(1+g/l);};
+    const now=rsi(c),prev=rsi(c.slice(0,-1));
+    if(prev<30&&now>=30)return {side:"buy",sl:a*1.25,tp:a*1.5};
+    if(prev>70&&now<=70)return {side:"sell",sl:a*1.25,tp:a*1.5};
+  }
+  return null;
+}
+function runSegment(bars:any[],warmup:any[],name:string,cost:any,risk:any) {
+  const trades:any[]=[]; let equity=risk.capital, i=0;
+  const point=cost.point_size, tick=cost.tick_size, slip=cost.slippage_points_per_side*point;
+  while(i<bars.length-1) {
+    const history=warmup.concat(bars.slice(0,i+1));
+    const sig=signalFor(name,history,point);
+    if(!sig){i++;continue;}
+    const e=bars[i+1], spr=e.spread_points*point;
+    const entry=sig.side==="buy"?e.open+spr+slip:e.open-slip;
+    const stopDist=sig.sl*point, targetDist=sig.tp*point;
+    const stop=sig.side==="buy"?entry-stopDist:entry+stopDist;
+    const target=sig.side==="buy"?entry+targetDist:entry-targetDist;
+    const budget=Math.min(equity,risk.capital)*risk.risk_pct/100;
+    const perLot=stopDist/tick*cost.tick_value_account_currency+
+      (e.spread_points+2*cost.slippage_points_per_side)*point/tick*cost.tick_value_account_currency+
+      cost.commission_per_lot_round_turn;
+    let volume=Math.floor((budget/perLot+1e-12)/cost.volume_step)*cost.volume_step;
+    volume=Math.min(volume,cost.volume_max);
+    if(!Number.isFinite(volume)||volume+1e-12<cost.volume_min){i++;continue;}
+    let exit=bars.length-1, exitPrice=0, reason="end_of_test";
+    for(let j=i+1;j<bars.length;j++){
+      const b=bars[j], sp=b.spread_points*point, askHigh=b.high+sp, askLow=b.low+sp;
+      if(sig.side==="buy"){
+        if(b.low<=stop){exit=j;exitPrice=Math.min(stop,b.open)-slip;reason="stop_loss";break;}
+        if(b.high>=target){exit=j;exitPrice=Math.max(target,b.open)-slip;reason="take_profit";break;}
+      }else{
+        if(askHigh>=stop){exit=j;exitPrice=Math.max(stop,b.open+sp)+slip;reason="stop_loss";break;}
+        if(askLow<=target){exit=j;exitPrice=Math.min(target,b.open+sp)+slip;reason="take_profit";break;}
+      }
+    }
+    if(reason==="end_of_test"){const b=bars[exit];exitPrice=sig.side==="buy"?b.close-slip:b.close+b.spread_points*point+slip;}
+    const move=sig.side==="buy"?exitPrice-entry:entry-exitPrice;
+    const gross=move/tick*cost.tick_value_account_currency*volume;
+    const commission=cost.commission_per_lot_round_turn*volume;
+    const days=Math.floor((Date.parse(bars[exit].candle_open)-Date.parse(e.candle_open))/86400000);
+    const swap=(sig.side==="buy"?cost.swap_long_per_lot_per_24h:cost.swap_short_per_lot_per_24h)*volume*days;
+    const net=gross-commission+swap;
+    trades.push({side:sig.side,entry_time:e.candle_open,exit_time:bars[exit].candle_open,volume,exit_reason:reason,gross_pnl:gross,commission,swap,net_pnl:net});
+    equity+=net;i=exit+1;
+  }
+  let peak=risk.capital,dd=0,gp=0,gl=0;
+  for(const t of trades){peak=Math.max(peak,peak); if(t.net_pnl>0)gp+=t.net_pnl;else gl+=Math.abs(t.net_pnl); equity=equity;}
+  let eq=risk.capital; for(const t of trades){eq+=t.net_pnl;peak=Math.max(peak,eq);if(peak>0)dd=Math.max(dd,(peak-eq)/peak*100);}
+  const net=trades.reduce((s,t)=>s+t.net_pnl,0);
+  return {trade_count:trades.length,win_rate_pct:trades.length?trades.filter(t=>t.net_pnl>0).length/trades.length*100:0,
+    net_profit:net,ending_equity:risk.capital+net,profit_factor:gl?gp/gl:null,expectancy_per_trade:trades.length?net/trades.length:0,
+    max_drawdown_pct:dd,gross_profit:gp,gross_loss:gl,commission_paid:trades.reduce((s,t)=>s+t.commission,0),swap_net:trades.reduce((s,t)=>s+t.swap,0)};
+}
+function evaluate(bars:any[],name:string,cost:any,risk:any) {
+  const cut=Math.floor(bars.length*0.7), train=bars.slice(0,cut), test=bars.slice(cut);
+  if(train.length<MIN_TRAIN||test.length<MIN_TEST)throw new Error("insufficient_history_for_walk_forward");
+  const ins=runSegment(train,[],name,cost,risk), oos=runSegment(test,train,name,cost,risk);
+  const enough=ins.trade_count>=MIN_TRADES&&oos.trade_count>=MIN_TRADES;
+  const pfPass=oos.profit_factor===null?oos.gross_profit>0:oos.profit_factor>1;
+  const pass=enough&&oos.net_profit>0&&pfPass&&oos.max_drawdown_pct<=risk.max_drawdown_pct;
+  return {status:!enough?"insufficient_trade_sample":pass?"eligible_for_demo_forward_test":"not_validated",
+    execution_enabled:false,strategy_ranked:false,
+    validation_rules:{minimum_train_candles:MIN_TRAIN,minimum_oos_candles:MIN_TEST,minimum_trades_each_segment:MIN_TRADES,
+      oos_net_profit_positive:true,oos_profit_factor_above:1,oos_drawdown_limit_pct:risk.max_drawdown_pct},
+    train:{candles:train.length,metrics:ins},out_of_sample:{candles:test.length,metrics:oos}};
+}
+async function rest(path:string,service:string,method="GET",body?:unknown) {
+  const base=Deno.env.get("SUPABASE_URL")!;
+  const res=await fetch(base+"/rest/v1/"+path,{method,headers:{"apikey":service,"Authorization":"Bearer "+service,
+    "Content-Type":"application/json","Prefer":method==="POST"?"return=representation":"count=exact"},body:body?JSON.stringify(body):undefined});
+  const raw=await res.text();if(!res.ok)throw new Error("database_request_failed_"+res.status+":"+raw.slice(0,300));
+  return raw?JSON.parse(raw):[];
+}
+Deno.serve(async(req:Request)=>{
+  if(req.method==="OPTIONS")return new Response("ok",{headers:{"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization, apikey, content-type","Access-Control-Allow-Methods":"POST, OPTIONS"}});
+  if(req.method!=="POST")return json({error:"method_not_allowed"},405);
+  try{
+    const auth=req.headers.get("Authorization")||"";
+    if(!auth.startsWith("Bearer "))return json({error:"authentication_required"},401);
+    const base=Deno.env.get("SUPABASE_URL")!,anon=Deno.env.get("SUPABASE_ANON_KEY")!,service=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+    const userRes=await fetch(base+"/auth/v1/user",{headers:{apikey:anon,Authorization:auth}});
+    if(!userRes.ok)return json({error:"invalid_session"},401);
+    const user=await userRes.json();if(!user?.id)return json({error:"invalid_session"},401);
+    const payload=await req.json();const symbol=String(payload.symbol||"").toUpperCase();
+    if(!SYMBOLS.includes(symbol))return json({error:"unsupported_symbol"},400);
+    const [broker,settings,costRows]=await Promise.all([
+      rest("broker_connections?user_id=eq."+user.id+"&broker=eq.FBS&platform=eq.MT5&select=environment,broker_server,account_currency,terminal_connected&limit=1",service),
+      rest("bot_settings?user_id=eq."+user.id+"&select=starting_balance_amount,starting_balance_currency,risk_per_trade_pct,daily_loss_limit_pct&limit=1",service),
+      rest("backtest_cost_profiles?user_id=eq."+user.id+"&symbol=eq."+symbol+"&select=*&limit=1",service)
+    ]);
+    if(!broker[0]||broker[0].environment!=="demo"||broker[0].broker_server!=="FBS-Demo"||broker[0].account_currency!=="USD")
+      return json({error:"verified_fbs_demo_usd_account_required"},409);
+    const costRow=costRows[0];if(!costRow||costRow.costs_confirmed!==true)return json({error:"confirmed_cost_profile_required",symbol},409);
+    const setting=settings[0]||{};
+    if(setting.starting_balance_currency!=="USD")return json({error:"backtest_allocation_must_be_usd"},409);
+    const cost={point_size:num(costRow.point_size,"point_size",Number.MIN_VALUE),tick_size:num(costRow.tick_size,"tick_size",Number.MIN_VALUE),
+      tick_value_account_currency:num(costRow.tick_value_account_currency,"tick_value",Number.MIN_VALUE),
+      volume_min:num(costRow.volume_min,"volume_min",Number.MIN_VALUE),volume_max:num(costRow.volume_max,"volume_max",Number.MIN_VALUE),
+      volume_step:num(costRow.volume_step,"volume_step",Number.MIN_VALUE),commission_per_lot_round_turn:num(costRow.commission_per_lot_round_turn,"commission"),
+      slippage_points_per_side:num(costRow.slippage_points_per_side,"slippage"),swap_long_per_lot_per_24h:num(costRow.swap_long_per_lot_per_24h,"swap_long"),
+      swap_short_per_lot_per_24h:num(costRow.swap_short_per_lot_per_24h,"swap_short")};
+    const allocation=num(setting.starting_balance_amount??10,"allocation",Number.MIN_VALUE);
+    const risk={capital:allocation,risk_pct:num(setting.risk_per_trade_pct??1,"risk_pct",Number.MIN_VALUE),
+      max_drawdown_pct:num(setting.daily_loss_limit_pct??4,"max_drawdown",Number.MIN_VALUE)};
+    const candleRows=await rest("market_candles?user_id=eq."+user.id+"&symbol=eq."+symbol+"&timeframe=eq.M5&select=candle_open,open,high,low,close,tick_volume,spread_points&order=candle_open.asc&limit=5000",service);
+    if(candleRows.length<MIN_TRAIN+MIN_TEST)return json({error:"insufficient_history",symbol,candles:candleRows.length,required:700},409);
+    const bars=candleRows.map((b:any)=>({...b,open:num(b.open,"open",Number.MIN_VALUE),high:num(b.high,"high",Number.MIN_VALUE),
+      low:num(b.low,"low",Number.MIN_VALUE),close:num(b.close,"close",Number.MIN_VALUE),spread_points:num(b.spread_points,"spread",0)}));
+    for(let i=1;i<bars.length;i++)if(Date.parse(bars[i].candle_open)<=Date.parse(bars[i-1].candle_open))throw new Error("candles_not_chronological");
+    const names=["sma_10_30_atr","ema_8_21_atr","rsi_14_reentry"],results=[];
+    for(const key of names){
+      const result=evaluate(bars,key,cost,risk);
+      const metrics={...result,account_currency:"USD",allocation_usd:allocation,cost_profile_updated_at:costRow.updated_at,
+        data_candles:bars.length,first_candle:bars[0].candle_open,last_candle:bars[bars.length-1].candle_open,
+        assumptions:"M5 OHLC bid bars; next-bar entries; conservative stop-first when SL and TP touch same bar; estimated costs"};
+      await rest("strategy_evaluations",service,"POST",[{user_id:user.id,symbol,timeframe:"M5",strategy_key:key,
+        score:null,sample_trades:result.out_of_sample.metrics.trade_count,metrics,
+        tested_from:bars[0].candle_open,tested_to:bars[bars.length-1].candle_open,status:result.status}]);
+      results.push({strategy_key:key,...result});
+    }
+    return json({symbol,candles:bars.length,execution_enabled:false,results});
+  }catch(e){return json({error:String(e?.message||e)},400);}
+});
