@@ -327,11 +327,11 @@ async function loadBacktestEvaluations(userId) {
   body.replaceChildren();
   if (error) {
     const tr=document.createElement("tr"),td=document.createElement("td");
-    td.colSpan=6;td.textContent="Could not load saved backtest results.";tr.append(td);body.append(tr);return;
+    td.colSpan=7;td.textContent="Could not load saved backtest results.";tr.append(td);body.append(tr);return;
   }
   if (!data?.length) {
     const tr=document.createElement("tr"),td=document.createElement("td");
-    td.colSpan=6;td.textContent="No backtests completed yet.";tr.append(td);body.append(tr);return;
+    td.colSpan=7;td.textContent="No backtests completed yet.";tr.append(td);body.append(tr);return;
   }
   for (const item of data) {
     const m=item.metrics?.out_of_sample?.metrics || {};
@@ -340,7 +340,41 @@ async function loadBacktestEvaluations(userId) {
       Number(m.max_drawdown_pct||0).toFixed(2)+"%"];
     const tr=document.createElement("tr");
     for(const value of values){const td=document.createElement("td");td.textContent=String(value);tr.append(td);}
-    body.append(tr);
+    const detailCell=document.createElement("td");
+    const details=document.createElement("details");
+    const summary=document.createElement("summary");summary.textContent="View folds & trades";details.append(summary);
+    const method=document.createElement("p");method.textContent=item.metrics?.walk_forward_method || "Legacy single 70/30 split";details.append(method);
+    const folds=item.metrics?.folds || [];
+    if(folds.length){
+      const foldTable=document.createElement("table");
+      const foldHead=document.createElement("tr");
+      for(const label of ["Fold","OOS window","Trades","Net (USD)","Drawdown"]){const th=document.createElement("th");th.textContent=label;foldHead.append(th);}
+      foldTable.append(foldHead);
+      for(const fold of folds){
+        const row=document.createElement("tr"),fm=fold.out_of_sample?.metrics||{};
+        for(const value of [fold.fold,(fold.out_of_sample?.from||"")+" → "+(fold.out_of_sample?.to||""),fm.trade_count??0,Number(fm.net_profit||0).toFixed(2),Number(fm.max_drawdown_pct||0).toFixed(2)+"%"]){
+          const cell=document.createElement("td");cell.textContent=String(value);row.append(cell);
+        }
+        foldTable.append(row);
+      }
+      details.append(foldTable);
+    }
+    const trades=m.trades || [];
+    const tradeLabel=document.createElement("p");tradeLabel.textContent="Out-of-sample trade log ("+trades.length+" trades)";details.append(tradeLabel);
+    if(trades.length){
+      const tradeTable=document.createElement("table"),thead=document.createElement("tr");
+      for(const label of ["Side","Entry time","Exit time","Volume","Entry price","Exit price","Exit reason","Net USD"]){const th=document.createElement("th");th.textContent=label;thead.append(th);}
+      tradeTable.append(thead);
+      for(const trade of trades){
+        const row=document.createElement("tr");
+        for(const value of [String(trade.side||"").toUpperCase(),trade.entry_time||"",trade.exit_time||"",trade.volume??"",Number(trade.entry_price||0).toFixed(5),Number(trade.exit_price||0).toFixed(5),trade.exit_reason||"",Number(trade.net_pnl||0).toFixed(2)]){
+          const cell=document.createElement("td");cell.textContent=String(value);row.append(cell);
+        }
+        tradeTable.append(row);
+      }
+      details.append(tradeTable);
+    }
+    detailCell.append(details);tr.append(detailCell);body.append(tr);
   }
 }
 
@@ -353,7 +387,7 @@ async function runBacktestEvaluation() {
     const {data,error}=await supabase.functions.invoke("backtest-evaluate",{body:{symbol}});
     if(error) throw error;
     if(data?.error) throw new Error(data.error+(data.candles!==undefined?" ("+data.candles+" / "+(data.required||700)+" candles)":""));
-    message(note,"Completed 3 offline strategy evaluations for "+symbol+". No orders were placed.","success");
+    message(note,"Completed 3 rolling walk-forward strategy evaluations for "+symbol+". Review the fold metrics and trade-by-trade log below. No orders were placed.","success");
     const {data:{user}}=await supabase.auth.getUser();
     if(user) await loadBacktestEvaluations(user.id);
   } catch(e) {
