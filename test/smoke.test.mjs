@@ -131,3 +131,24 @@ test("offline backtest runner is authenticated, cost-gated and never executes or
   assert.match(runner, /strategy_ranked:false/);
   assert.doesNotMatch(runner, /OrderSend|trade\/orders/i);
 });
+
+
+test("demo execution observations are read-only, demo-scoped and deduplicated", async () => {
+  const ea = await readFile(new URL("../mt5/FXBotBridge.mq5", import.meta.url), "utf8");
+  const bridge = await readFile(new URL("../server/bridge.py", import.meta.url), "utf8");
+  const edge = await readFile(new URL("../supabase/functions/mt5-telemetry/index.ts", import.meta.url), "utf8");
+  const migration = await readFile(new URL("../supabase/migrations/202612070001_add_demo_execution_observations.sql", import.meta.url), "utf8");
+  assert.match(ea, /void SendDealBatch\(\)/);
+  assert.match(ea, /HistoryDealsTotal\(\)/);
+  assert.match(ea, /PostJson\("\/mt5\/deals"/);
+  assert.match(ea, /if\(!IsExpectedDemo\(\)/);
+  assert.doesNotMatch(ea, /OrderSend\s*\(/);
+  assert.match(bridge, /"\/mt5\/deals"/);
+  assert.match(bridge, /"deal_batch"/);
+  assert.match(edge, /p\.type==="deal_batch"/);
+  assert.match(edge, /demo_deal_validation_failed/);
+  assert.match(edge, /trade_execution_observations\?on_conflict=user_id,deal_ticket/);
+  assert.match(migration, /unique \(user_id, deal_ticket\)/);
+  assert.match(migration, /enable row level security/i);
+  assert.match(migration, /Users read own demo execution observations/);
+});
