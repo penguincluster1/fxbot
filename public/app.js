@@ -184,7 +184,7 @@ async function loadBacktestCostEditor(userId) {
   const symbol = $("backtest-symbol")?.value || "EURUSD";
   const [snapshotResult, profileResult, brokerResult] = await Promise.all([
     supabase.from("market_symbol_snapshots")
-      .select("symbol,point_size,tick_size,tick_value,volume_min,volume_max,volume_step")
+      .select("symbol,point_size,tick_size,tick_value,volume_min,volume_max,volume_step,specifications")
       .eq("user_id", userId).eq("symbol", symbol)
       .order("captured_at", { ascending: false }).limit(1).maybeSingle(),
     supabase.from("backtest_cost_profiles").select("*")
@@ -206,6 +206,13 @@ async function loadBacktestCostEditor(userId) {
   $("backtest-lot-limits").textContent = snapshot
     ? Number(snapshot.volume_min) + " – " + Number(snapshot.volume_max) + " (step " + Number(snapshot.volume_step) + ")"
     : "—";
+  const swapSpec = snapshot?.specifications || {};
+  const swapModeNames = {0:"Points",1:"Base currency",2:"Interest",3:"Margin currency",4:"Account currency",5:"Reopen current",6:"Reopen bid"};
+  const swapLabel = swapModeNames[Number(swapSpec.swap_mode)] || "Unknown mode";
+  const swapText = snapshot && Number.isFinite(Number(swapSpec.swap_long)) && Number.isFinite(Number(swapSpec.swap_short))
+    ? "Long " + swapSpec.swap_long + " · Short " + swapSpec.swap_short + " · " + swapLabel
+    : "Waiting for MT5 swap specification";
+  $("backtest-swap-specification").textContent = swapText;
   $("backtest-commission").value = profile?.commission_per_lot_round_turn ?? "";
   $("backtest-slippage").value = profile?.slippage_points_per_side ?? "";
   $("backtest-swap-long").value = profile?.swap_long_per_lot_per_24h ?? "";
