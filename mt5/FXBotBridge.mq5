@@ -31,6 +31,7 @@ int OnInit()
    SendHeartbeat();
    SendMarketBatch();
    SendCandleBatch();
+   SendDealBatch();
    return INIT_SUCCEEDED;
 }
 void OnDeinit(const int reason){ EventKillTimer(); }
@@ -39,6 +40,7 @@ void OnTimer()
    SendHeartbeat();
    static datetime last_market=0;
    static datetime last_candle=0;
+   static datetime last_deals=0;
    if(TimeLocal()-last_market>=MathMax(5,MarketSeconds))
    {
       SendMarketBatch();
@@ -48,6 +50,11 @@ void OnTimer()
    {
       SendCandleBatch();
       last_candle=TimeLocal();
+   }
+   if(TimeLocal()-last_deals>=60)
+   {
+      SendDealBatch();
+      last_deals=TimeLocal();
    }
 }
 
@@ -140,6 +147,51 @@ void SendCandleBatch()
       "{\"type\":\"candle_batch\",\"login\":%I64d,\"server\":\"FBS-Demo\",\"is_demo\":true,\"server_matches\":true,\"candles\":[%s]}",
       AccountInfoInteger(ACCOUNT_LOGIN),items);
    PostJson("/mt5/candles",payload);
+}
+
+void SendDealBatch()
+{
+   if(!IsExpectedDemo() || !TerminalInfoInteger(TERMINAL_CONNECTED)) return;
+   datetime now=TimeCurrent();
+   if(!HistorySelect(now-86400*7,now)) return;
+   int total=HistoryDealsTotal();
+   if(total<=0) return;
+   int start=MathMax(0,total-24);
+   string items="";
+   int added=0;
+   for(int i=start;i<total;i++)
+   {
+      ulong ticket=HistoryDealGetTicket(i);
+      if(ticket==0) continue;
+      long type=HistoryDealGetInteger(ticket,DEAL_TYPE);
+      if(type!=DEAL_TYPE_BUY && type!=DEAL_TYPE_SELL) continue;
+      string symbol=HistoryDealGetString(ticket,DEAL_SYMBOL);
+      if(!IsSupportedFxSymbol(symbol)) continue;
+      long entry=HistoryDealGetInteger(ticket,DEAL_ENTRY);
+      string entry_name="unknown";
+      if(entry==DEAL_ENTRY_IN) entry_name="in";
+      else if(entry==DEAL_ENTRY_OUT) entry_name="out";
+      else if(entry==DEAL_ENTRY_INOUT) entry_name="inout";
+      else if(entry==DEAL_ENTRY_OUT_BY) entry_name="out_by";
+      double volume=HistoryDealGetDouble(ticket,DEAL_VOLUME);
+      double price=HistoryDealGetDouble(ticket,DEAL_PRICE);
+      long deal_time=HistoryDealGetInteger(ticket,DEAL_TIME);
+      if(volume<=0 || price<=0 || deal_time<=0) continue;
+      if(added>0) items+=",";
+      items+=StringFormat(
+         "{\"deal_ticket\":\"%I64u\",\"order_ticket\":\"%I64u\",\"symbol\":\"%s\",\"deal_type\":\"%s\",\"entry_type\":\"%s\",\"volume\":%.4f,\"price\":%.10f,\"profit\":%.8f,\"commission\":%.8f,\"swap\":%.8f,\"fee\":%.8f,\"deal_time\":%I64d}",
+         ticket,(ulong)HistoryDealGetInteger(ticket,DEAL_ORDER),JsonEscape(symbol),
+         type==DEAL_TYPE_BUY?"buy":"sell",entry_name,volume,price,
+         HistoryDealGetDouble(ticket,DEAL_PROFIT),HistoryDealGetDouble(ticket,DEAL_COMMISSION),
+         HistoryDealGetDouble(ticket,DEAL_SWAP),HistoryDealGetDouble(ticket,DEAL_FEE),deal_time);
+      added++;
+      if(added>=24) break;
+   }
+   if(added<=0) return;
+   string payload=StringFormat(
+      "{\"type\":\"deal_batch\",\"login\":%I64d,\"server\":\"FBS-Demo\",\"is_demo\":true,\"server_matches\":true,\"currency\":\"%s\",\"deals\":[%s]}",
+      AccountInfoInteger(ACCOUNT_LOGIN),JsonEscape(AccountInfoString(ACCOUNT_CURRENCY)),items);
+   PostJson("/mt5/deals",payload);
 }
 
 void SendMarketBatch()
