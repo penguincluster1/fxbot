@@ -217,7 +217,7 @@ async function loadBacktestCostEditor(userId) {
     : "Waiting for MT5 swap specification";
   $("backtest-swap-specification").textContent = swapText;
   $("backtest-commission").value = profile?.commission_per_lot_round_turn ?? "0";
-  $("backtest-slippage").value = profile?.slippage_points_per_side ?? "";
+  $("backtest-slippage").value = profile?.slippage_points_per_side ?? "2";
   const pointSize = Number(snapshot?.point_size), tickSize = Number(snapshot?.tick_size);
   const tickValue = Number(snapshot?.tick_value), swapMode = Number(swapSpec.swap_mode);
   const swapToAccountCurrency = (raw) => {
@@ -262,7 +262,7 @@ async function loadBacktestReadiness(userId) {
   }
   backtestProfiles = new Map((profilesResult.data || []).map(x => [x.symbol, x]));
   const coverage = new Map((coverageResult.data || []).map(x => [x.symbol, Number(x.candle_count)]));
-  const symbols = ["EURUSD","GBPUSD","USDJPY","USDCHF","AUDUSD","NZDUSD","USDCAD","USDCNH","USDSEK"];
+  const symbols = ["EURUSD"];
   let ready = 0;
   for (const symbol of symbols) {
     const count = coverage.get(symbol) || 0;
@@ -278,7 +278,7 @@ async function loadBacktestReadiness(userId) {
     }
     body.append(tr);
   }
-  $("backtest-readiness-status").textContent = ready + " / 9 pairs meet data and cost gates";
+  $("backtest-readiness-status").textContent = ready ? "EURUSD ready for offline testing" : "EURUSD: costs / data need confirmation";
   $("backtest-readiness-status").className = ready ? "tag green" : "tag";
   const selected=$("backtest-symbol").value;
   const selectedCount=coverage.get(selected)||0;
@@ -289,7 +289,7 @@ async function loadBacktestReadiness(userId) {
 
 async function runStrategyReview() {
   const button=$("run-strategy-review"), note=$("strategy-review-message"), body=$("strategy-review-rows");
-  button.disabled=true; message(note,"Reviewing latest completed M5 candles across the supported FX watchlist…");
+  button.disabled=true; message(note,"Reviewing the latest completed EURUSD M5 candles…");
   try {
     const {data,error}=await supabase.functions.invoke("strategy-review",{body:{}});
     if(error) throw error;
