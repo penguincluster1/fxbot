@@ -58,7 +58,7 @@ class Handler(BaseHTTPRequestHandler):
         return self._send(404,{"error":"not_found"})
 
     def do_POST(self):
-        if self.path not in ("/mt5/heartbeat","/mt5/market","/mt5/candles"): return self._send(404,{"error":"not_found"})
+        if self.path not in ("/mt5/heartbeat","/mt5/market","/mt5/candles","/mt5/deals"): return self._send(404,{"error":"not_found"})
         try:
             length=int(self.headers.get("Content-Length","0"))
             if length<2 or length>MAX_BODY: return self._send(413,{"error":"invalid_body_size"})
@@ -77,6 +77,25 @@ class Handler(BaseHTTPRequestHandler):
                 self._forward(payload); return self._send(202,{"accepted":True,"type":"heartbeat"})
             if payload.get("is_demo") is not True or payload.get("server")!=ALLOWED_SERVER or payload.get("server_matches") is not True:
                 return self._send(403,{"error":"demo_market_data_required"})
+            if self.path=="/mt5/deals":
+                if payload.get("type")!="deal_batch": return self._send(400,{"error":"invalid_deal_batch_type"})
+                deals=payload.get("deals")
+                if not isinstance(deals,list) or not 1<=len(deals)<=24: return self._send(400,{"error":"invalid_deal_batch"})
+                allowed_symbols={"EURUSD","GBPUSD","USDJPY","USDCHF","AUDUSD","NZDUSD","USDCAD","USDCNH","USDSEK"}
+                for item in deals:
+                    required_deal=("deal_ticket","order_ticket","symbol","deal_type","entry_type","volume","price","profit","commission","swap","fee","deal_time")
+                    if not isinstance(item,dict) or any(k not in item for k in required_deal): return self._send(400,{"error":"incomplete_deal"})
+                    if not str(item["deal_ticket"]).isdigit() or (str(item["order_ticket"]) and not str(item["order_ticket"]).isdigit()): return self._send(400,{"error":"invalid_deal_ticket"})
+                    if item["symbol"] not in allowed_symbols or item["deal_type"] not in ("buy","sell") or item["entry_type"] not in ("in","out","inout","out_by","unknown"): return self._send(400,{"error":"invalid_deal_identity"})
+                    for key in required_deal[5:]:
+                        if not isinstance(item[key],(int,float)) or not math.isfinite(item[key]): return self._send(400,{"error":"invalid_deal_numeric_field"})
+                    if item["volume"]<=0 or item["price"]<=0 or item["deal_time"]<=0: return self._send(400,{"error":"invalid_deal_values"})
+                try: MARKET_QUEUE.put_nowait(payload)
+                except Full:
+                    print("Deal telemetry queue full; batch rejected",flush=True)
+                    return self._send(503,{"error":"market_queue_full"})
+                print(f"Accepted MT5 demo deal batch: deals={len(deals)} bytes={length}",flush=True)
+                return self._send(202,{"accepted":True,"type":"deal_batch","deals":len(deals)})
             if self.path=="/mt5/candles":
                 if payload.get("type")!="candle_batch": return self._send(400,{"error":"invalid_candle_batch_type"})
                 candles=payload.get("candles")
