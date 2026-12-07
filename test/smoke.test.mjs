@@ -116,6 +116,8 @@ test("backtest dashboard requires explicit costs and 700 M5 candles before testi
 
 
 test("offline backtest runner is authenticated, cost-gated and never executes orders", async () => {
+  const html = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
+  const app = await readFile(new URL("../public/app.js", import.meta.url), "utf8");
   const runner = await readFile(new URL("../supabase/functions/backtest-evaluate/index.ts", import.meta.url), "utf8");
   assert.match(html, /run-backtest-button/);
   assert.match(html, /backtest-results-rows/);
