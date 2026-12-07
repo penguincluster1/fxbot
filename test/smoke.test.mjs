@@ -106,7 +106,8 @@ test("backtest dashboard requires explicit costs and 700 M5 candles before testi
   assert.match(html, /500 training \+ 200 out-of-sample/);
   assert.match(app, /market_candle_coverage/);
   assert.match(app, /backtest_cost_profiles/);
-  assert.match(app, /costs_confirmed: true/);
+  assert.match(app, /costs_confirmed: \$\("backtest-costs-confirmed"\)\.checked/);
+  assert.match(app, /Cost profile saved for .* as unverified/);
   assert.match(app, /value\.trim\(\) === ""/);
   assert.match(app, /broker\.broker_server !== "FBS-Demo"/);
   assert.match(migration, /enable row level security/i);
