@@ -98,7 +98,7 @@ class Handler(BaseHTTPRequestHandler):
             if payload.get("type")!="market_batch": return self._send(400,{"error":"invalid_market_batch_type"})
             symbols=payload.get("symbols")
             if not isinstance(symbols,list) or not 1<=len(symbols)<=12: return self._send(400,{"error":"invalid_symbol_batch"})
-            required=("symbol","bid","ask","quote_time","point_size","digits","spread_points","tick_size","tick_value","contract_size","swap_long","swap_short","swap_mode","volume_min","volume_max","volume_step","stops_level_points","trade_mode","margin_required")
+            required=("symbol","bid","ask","quote_time","point_size","digits","spread_points","tick_size","tick_value","tick_value_profit","tick_value_loss","contract_size","swap_long","swap_short","swap_mode","swap_rollover_3days","swap_sunday","swap_monday","swap_tuesday","swap_wednesday","swap_thursday","swap_friday","swap_saturday","volume_min","volume_max","volume_step","stops_level_points","trade_mode","margin_required")
             for item in symbols:
                 if not isinstance(item,dict) or any(k not in item for k in required): return self._send(400,{"error":"incomplete_symbol"})
                 if not isinstance(item["symbol"],str) or not 1<=len(item["symbol"])<=32: return self._send(400,{"error":"invalid_symbol"})
