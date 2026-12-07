@@ -159,7 +159,7 @@ Deno.serve(async(req:Request)=>{
     const symbolSpec=symbolRows[0]?.specifications||{};
     const swapMultipliers=symbolSpec.swap_multipliers&&typeof symbolSpec.swap_multipliers==="object" ? symbolSpec.swap_multipliers : {};
     const brokerUtcOffsetSeconds=Number(symbolSpec.broker_utc_offset_seconds);
-    if(!Number.isFinite(brokerUtcOffsetSeconds)||Math.abs(brokerUtcOffsetSeconds)>14*60*60)return json({error:"broker_timezone_offset_missing_refresh_mt5_ea"},409);
+    if(symbolSpec.broker_utc_offset_seconds===null||symbolSpec.broker_utc_offset_seconds===undefined||!Number.isFinite(brokerUtcOffsetSeconds)||Math.abs(brokerUtcOffsetSeconds)>14*60*60)return json({error:"broker_timezone_offset_missing_refresh_mt5_ea"},409);
     const setting=settings[0]||{};
     if(setting.starting_balance_currency!=="USD")return json({error:"backtest_allocation_must_be_usd"},409);
     const cost={point_size:num(costRow.point_size,"point_size",Number.MIN_VALUE),tick_size:num(costRow.tick_size,"tick_size",Number.MIN_VALUE),
