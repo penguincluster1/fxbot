@@ -1,5 +1,5 @@
 #property strict
-#property version   "0.102"
+#property version   "0.103"
 #property description "FXBot read-only MT5 telemetry. Publishes demo heartbeat and Market Watch quotes/specifications; never trades."
 
 input string BridgeBaseUrl = "http://127.0.0.1:8788";
@@ -163,15 +163,18 @@ void SendMarketBatch()
       double vol_max=SymbolInfoDouble(symbol,SYMBOL_VOLUME_MAX);
       double vol_step=SymbolInfoDouble(symbol,SYMBOL_VOLUME_STEP);
       double contract=SymbolInfoDouble(symbol,SYMBOL_TRADE_CONTRACT_SIZE);
+      double swap_long=SymbolInfoDouble(symbol,SYMBOL_SWAP_LONG);
+      double swap_short=SymbolInfoDouble(symbol,SYMBOL_SWAP_SHORT);
+      long swap_mode=SymbolInfoInteger(symbol,SYMBOL_SWAP_MODE);
       double margin=SymbolInfoDouble(symbol,SYMBOL_MARGIN_INITIAL);
       if(point<=0 || tick_size<=0 || tick_value<=0 || vol_min<=0 || vol_step<=0) continue;
       long trade_mode=SymbolInfoInteger(symbol,SYMBOL_TRADE_MODE);
       if(added>0) items+=",";
       items+=StringFormat(
-         "{\"symbol\":\"%s\",\"bid\":%.10f,\"ask\":%.10f,\"quote_time\":%I64d,\"point_size\":%.10f,\"digits\":%d,\"spread_points\":%.2f,\"tick_size\":%.10f,\"tick_value\":%.10f,\"contract_size\":%.4f,\"volume_min\":%.4f,\"volume_max\":%.4f,\"volume_step\":%.4f,\"stops_level_points\":%d,\"trade_mode\":%d,\"margin_required\":%.4f}",
+         "{\"symbol\":\"%s\",\"bid\":%.10f,\"ask\":%.10f,\"quote_time\":%I64d,\"point_size\":%.10f,\"digits\":%d,\"spread_points\":%.2f,\"tick_size\":%.10f,\"tick_value\":%.10f,\"contract_size\":%.4f,\"swap_long\":%.8f,\"swap_short\":%.8f,\"swap_mode\":%d,\"volume_min\":%.4f,\"volume_max\":%.4f,\"volume_step\":%.4f,\"stops_level_points\":%d,\"trade_mode\":%d,\"margin_required\":%.4f}",
          JsonEscape(symbol),tick.bid,tick.ask,(long)tick.time,point,
          (int)SymbolInfoInteger(symbol,SYMBOL_DIGITS),(tick.ask-tick.bid)/point,
-         tick_size,tick_value,contract,vol_min,vol_max,vol_step,
+         tick_size,tick_value,contract,swap_long,swap_short,(int)swap_mode,vol_min,vol_max,vol_step,
          (int)SymbolInfoInteger(symbol,SYMBOL_TRADE_STOPS_LEVEL),(int)trade_mode,margin);
       added++;
    }
