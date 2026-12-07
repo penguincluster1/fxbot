@@ -96,14 +96,16 @@ test("telemetry bridge exposes downstream HTTP validation details and handles ca
   assert.match(edge, /invalid_candle_open/);
 });
 
-test("backtest dashboard requires explicit costs and 700 M5 candles before testing", async () => {
+test("backtest dashboard requires explicit costs and 900 M5 candles for four rolling folds", async () => {
   const html = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
   const app = await readFile(new URL("../public/app.js", import.meta.url), "utf8");
   const migration = await readFile(new URL("../supabase/migrations/202612060001_add_backtest_cost_profiles_and_coverage.sql", import.meta.url), "utf8");
   assert.match(html, /BACKTEST READINESS/);
   assert.match(html, /backtest-cost-form/);
   assert.match(html, /backtest-costs-confirmed/);
-  assert.match(html, /500 training \+ 200 out-of-sample/);
+  assert.match(html, /500 training \+ four 100-candle out-of-sample folds/);
+  assert.match(app, /count >= 900/);
+  assert.match(app, /View folds & trades/);
   assert.match(app, /market_candle_coverage/);
   assert.match(app, /backtest_cost_profiles/);
   assert.match(app, /costs_confirmed: \$\("backtest-costs-confirmed"\)\.checked/);
@@ -129,6 +131,10 @@ test("offline backtest runner is authenticated, cost-gated and never executes or
   assert.match(runner, /insufficient_history/);
   assert.match(runner, /execution_enabled:false/);
   assert.match(runner, /strategy_ranked:false/);
+  assert.match(runner, /WALK_FORWARD_FOLDS = 4/);
+  assert.match(runner, /insufficient_history_for_rolling_walk_forward/);
+  assert.match(runner, /trades:oos\.trades/);
+  assert.match(runner, /entry_price:entry,exit_price:exitPrice/);
   assert.doesNotMatch(runner, /OrderSend|trade\/orders/i);
 });
 
