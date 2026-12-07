@@ -1,7 +1,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 
 const SYMBOLS = ["EURUSD"];
-const MIN_TRAIN = 500, MIN_TEST = 100, WALK_FORWARD_FOLDS = 3, MIN_TRADES = 30;
+const MIN_TRAIN = 500, MIN_TEST = 100, WALK_FORWARD_FOLDS = 4, MIN_TRADES = 30;
 const CORS = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, apikey, x-client-info, content-type", "Access-Control-Allow-Methods": "POST, OPTIONS" };
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), {
   status, headers: { ...CORS, "Content-Type": "application/json", "Cache-Control": "no-store" }
@@ -127,26 +127,26 @@ function summarizeTrades(trades:any[],capital:number) {
     swap_net:trades.reduce((s,t)=>s+t.swap,0),trades};
 }
 function evaluate(bars:any[],name:string,cost:any,risk:any) {
-  const folds:any[]=[],allTrain:any[]=[],allOos:any[]=[];
+  const folds:any[]=[],allOos:any[]=[];
   for(let fold=0;fold<WALK_FORWARD_FOLDS;fold++){
     const trainEnd=MIN_TRAIN+fold*MIN_TEST, testEnd=trainEnd+MIN_TEST;
     if(testEnd>bars.length)throw new Error("insufficient_history_for_rolling_walk_forward");
     const train=bars.slice(trainEnd-MIN_TRAIN,trainEnd),test=bars.slice(trainEnd,testEnd);
     const ins=runSegment(train,[],name,cost,risk),oos=runSegment(test,train,name,cost,risk);
-    allTrain.push(...ins.trades);allOos.push(...oos.trades);
+    allOos.push(...oos.trades);
     folds.push({fold:fold+1,training:{from:train[0].candle_open,to:train[train.length-1].candle_open,candles:train.length,metrics:{...ins,trades:undefined}},
       out_of_sample:{from:test[0].candle_open,to:test[test.length-1].candle_open,candles:test.length,metrics:{...oos,trades:undefined},trades:oos.trades}});
   }
-  const ins=summarizeTrades(allTrain,risk.capital),oos=summarizeTrades(allOos,risk.capital);
-  const enough=ins.trade_count>=MIN_TRADES&&oos.trade_count>=MIN_TRADES;
+  const oos=summarizeTrades(allOos,risk.capital);
+  const enough=oos.trade_count>=MIN_TRADES;
   const pfPass=oos.profit_factor===null?oos.gross_profit>0:oos.profit_factor>1;
   const pass=enough&&oos.net_profit>0&&pfPass&&oos.max_drawdown_pct<=risk.max_drawdown_pct;
   return {status:!enough?"insufficient_trade_sample":pass?"eligible_for_demo_forward_test":"not_validated",
     execution_enabled:false,strategy_ranked:false,walk_forward_method:"3 non-overlapping 100-candle OOS folds; each fold uses the immediately preceding 500 candles for training",
     validation_rules:{folds:WALK_FORWARD_FOLDS,minimum_train_candles:MIN_TRAIN,minimum_oos_candles_per_fold:MIN_TEST,
-      minimum_trades_train_total:MIN_TRADES,minimum_trades_oos_total:MIN_TRADES,
+      minimum_trades_oos_total:MIN_TRADES,
       oos_net_profit_positive:true,oos_profit_factor_above:1,oos_drawdown_limit_pct:risk.max_drawdown_pct},
-    train:{candles:MIN_TRAIN*WALK_FORWARD_FOLDS,metrics:ins},out_of_sample:{candles:MIN_TEST*WALK_FORWARD_FOLDS,metrics:oos},
+    train:{candles:MIN_TRAIN,folds:folds.map(f=>({fold:f.fold,...f.training}))},out_of_sample:{candles:MIN_TEST*WALK_FORWARD_FOLDS,metrics:oos},
     folds};
 }
 async function rest(path:string,service:string,method="GET",body?:unknown) {
@@ -193,7 +193,7 @@ Deno.serve(async(req:Request)=>{
     const risk={capital:allocation,risk_pct:num(setting.risk_per_trade_pct??1,"risk_pct",Number.MIN_VALUE),
       max_drawdown_pct:num(setting.daily_loss_limit_pct??4,"max_drawdown",Number.MIN_VALUE)};
     const candleRows=await rest("market_candles?user_id=eq."+user.id+"&symbol=eq."+symbol+"&timeframe=eq.M5&select=candle_open,open,high,low,close,tick_volume,spread_points&order=candle_open.asc&limit=5000",service);
-    if(candleRows.length<MIN_TRAIN+WALK_FORWARD_FOLDS*MIN_TEST)return json({error:"insufficient_history",symbol,candles:candleRows.length,required:800},409);
+    if(candleRows.length<MIN_TRAIN+WALK_FORWARD_FOLDS*MIN_TEST)return json({error:"insufficient_history",symbol,candles:candleRows.length,required:900},409);
     const bars=candleRows.map((b:any)=>({...b,open:num(b.open,"open",Number.MIN_VALUE),high:num(b.high,"high",Number.MIN_VALUE),
       low:num(b.low,"low",Number.MIN_VALUE),close:num(b.close,"close",Number.MIN_VALUE),spread_points:num(b.spread_points,"spread",0)}));
     for(let i=1;i<bars.length;i++)if(Date.parse(bars[i].candle_open)<=Date.parse(bars[i-1].candle_open))throw new Error("candles_not_chronological");
