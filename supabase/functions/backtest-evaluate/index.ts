@@ -12,6 +12,11 @@ function num(v: unknown, key: string, min = 0): number {
   if (v === null || v === undefined || v === "" || !Number.isFinite(n) || n < min) throw new Error("invalid_" + key);
   return n;
 }
+function signedNum(v: unknown, key: string): number {
+  const n = Number(v);
+  if (v === null || v === undefined || v === "" || !Number.isFinite(n)) throw new Error("invalid_" + key);
+  return n;
+}
 function mean(a: number[]) { return a.reduce((s,x)=>s+x,0)/a.length; }
 function rolloverDays(entryTime:string,exitTime:string,multipliers:Record<string,number>={},brokerUtcOffsetSeconds=0) {
   const offsetMs=brokerUtcOffsetSeconds*1000;
@@ -166,8 +171,8 @@ Deno.serve(async(req:Request)=>{
       tick_value_account_currency:num(costRow.tick_value_account_currency,"tick_value",Number.MIN_VALUE),
       volume_min:num(costRow.volume_min,"volume_min",Number.MIN_VALUE),volume_max:num(costRow.volume_max,"volume_max",Number.MIN_VALUE),
       volume_step:num(costRow.volume_step,"volume_step",Number.MIN_VALUE),commission_per_lot_round_turn:num(costRow.commission_per_lot_round_turn,"commission"),
-      slippage_points_per_side:num(costRow.slippage_points_per_side,"slippage"),swap_long_per_lot_per_24h:num(costRow.swap_long_per_lot_per_24h,"swap_long"),
-      swap_short_per_lot_per_24h:num(costRow.swap_short_per_lot_per_24h,"swap_short"),swap_multipliers:swapMultipliers,broker_utc_offset_seconds:brokerUtcOffsetSeconds};
+      slippage_points_per_side:num(costRow.slippage_points_per_side,"slippage"),swap_long_per_lot_per_24h:signedNum(costRow.swap_long_per_lot_per_24h,"swap_long"),
+      swap_short_per_lot_per_24h:signedNum(costRow.swap_short_per_lot_per_24h,"swap_short"),swap_multipliers:swapMultipliers,broker_utc_offset_seconds:brokerUtcOffsetSeconds};
     const allocation=num(setting.starting_balance_amount??10,"allocation",Number.MIN_VALUE);
     const risk={capital:allocation,risk_pct:num(setting.risk_per_trade_pct??1,"risk_pct",Number.MIN_VALUE),
       max_drawdown_pct:num(setting.daily_loss_limit_pct??4,"max_drawdown",Number.MIN_VALUE)};
