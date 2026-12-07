@@ -2,8 +2,9 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 
 const SYMBOLS = ["EURUSD","GBPUSD","USDJPY","USDCHF","AUDUSD","NZDUSD","USDCAD","USDCNH","USDSEK"];
 const MIN_TRAIN = 500, MIN_TEST = 200, MIN_TRADES = 30;
+const CORS = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, apikey, x-client-info, content-type", "Access-Control-Allow-Methods": "POST, OPTIONS" };
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), {
-  status, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" }
+  status, headers: { ...CORS, "Content-Type": "application/json", "Cache-Control": "no-store" }
 });
 
 function num(v: unknown, key: string, min = 0): number {
@@ -89,7 +90,7 @@ function runSegment(bars:any[],warmup:any[],name:string,cost:any,risk:any) {
     equity+=net;i=exit+1;
   }
   let peak=risk.capital,dd=0,gp=0,gl=0;
-  for(const t of trades){peak=Math.max(peak,peak); if(t.net_pnl>0)gp+=t.net_pnl;else gl+=Math.abs(t.net_pnl); equity=equity;}
+  for(const t of trades){if(t.net_pnl>0)gp+=t.net_pnl;else gl+=Math.abs(t.net_pnl);}
   let eq=risk.capital; for(const t of trades){eq+=t.net_pnl;peak=Math.max(peak,eq);if(peak>0)dd=Math.max(dd,(peak-eq)/peak*100);}
   const net=trades.reduce((s,t)=>s+t.net_pnl,0);
   return {trade_count:trades.length,win_rate_pct:trades.length?trades.filter(t=>t.net_pnl>0).length/trades.length*100:0,
@@ -117,7 +118,7 @@ async function rest(path:string,service:string,method="GET",body?:unknown) {
   return raw?JSON.parse(raw):[];
 }
 Deno.serve(async(req:Request)=>{
-  if(req.method==="OPTIONS")return new Response("ok",{headers:{"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization, apikey, content-type","Access-Control-Allow-Methods":"POST, OPTIONS"}});
+  if(req.method==="OPTIONS")return new Response("ok",{headers:CORS});
   if(req.method!=="POST")return json({error:"method_not_allowed"},405);
   try{
     const auth=req.headers.get("Authorization")||"";
