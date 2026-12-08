@@ -1,7 +1,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 
 const SYMBOLS = ["EURUSD"];
-const MIN_TRAIN = 500, MIN_TEST = 100, WALK_FORWARD_FOLDS = 4, MIN_TRADES = 30;
+const MIN_TRAIN = 500, MIN_TEST = 100, MIN_HISTORY = MIN_TRAIN + MIN_TEST, MIN_TRADES = 30;
 const CORS = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, apikey, x-client-info, content-type", "Access-Control-Allow-Methods": "POST, OPTIONS" };
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), {
   status, headers: { ...CORS, "Content-Type": "application/json", "Cache-Control": "no-store" }
@@ -128,7 +128,8 @@ function summarizeTrades(trades:any[],capital:number) {
 }
 function evaluate(bars:any[],name:string,cost:any,risk:any) {
   const folds:any[]=[],allOos:any[]=[];
-  for(let fold=0;fold<WALK_FORWARD_FOLDS;fold++){
+  const foldCount=Math.floor((bars.length-MIN_TRAIN)/MIN_TEST);
+  for(let fold=0;fold<foldCount;fold++){
     const trainEnd=MIN_TRAIN+fold*MIN_TEST, testEnd=trainEnd+MIN_TEST;
     if(testEnd>bars.length)throw new Error("insufficient_history_for_rolling_walk_forward");
     const train=bars.slice(trainEnd-MIN_TRAIN,trainEnd),test=bars.slice(trainEnd,testEnd);
@@ -142,8 +143,8 @@ function evaluate(bars:any[],name:string,cost:any,risk:any) {
   const pfPass=oos.profit_factor===null?oos.gross_profit>0:oos.profit_factor>1;
   const pass=enough&&oos.net_profit>0&&pfPass&&oos.max_drawdown_pct<=risk.max_drawdown_pct;
   return {status:!enough?"insufficient_trade_sample":pass?"eligible_for_demo_forward_test":"not_validated",
-    execution_enabled:false,strategy_ranked:false,walk_forward_method:"4 non-overlapping 100-candle OOS folds; each fold uses the immediately preceding 500 candles for training",
-    validation_rules:{folds:WALK_FORWARD_FOLDS,minimum_train_candles:MIN_TRAIN,minimum_oos_candles_per_fold:MIN_TEST,
+    execution_enabled:false,strategy_ranked:false,walk_forward_method:`${foldCount} non-overlapping 100-candle OOS folds across the latest available history; each fold uses the immediately preceding 500 candles for training`,
+    validation_rules:{folds:foldCount,minimum_train_candles:MIN_TRAIN,minimum_oos_candles_per_fold:MIN_TEST,
       minimum_trades_oos_total:MIN_TRADES,
       oos_net_profit_positive:true,oos_profit_factor_above:1,oos_drawdown_limit_pct:risk.max_drawdown_pct},
     train:{candles:MIN_TRAIN,folds:folds.map(f=>({fold:f.fold,...f.training}))},out_of_sample:{candles:MIN_TEST*WALK_FORWARD_FOLDS,metrics:oos},
@@ -192,8 +193,9 @@ Deno.serve(async(req:Request)=>{
     const allocation=num(setting.starting_balance_amount??10,"allocation",Number.MIN_VALUE);
     const risk={capital:allocation,risk_pct:num(setting.risk_per_trade_pct??1,"risk_pct",Number.MIN_VALUE),
       max_drawdown_pct:num(setting.daily_loss_limit_pct??4,"max_drawdown",Number.MIN_VALUE)};
-    const candleRows=await rest("market_candles?user_id=eq."+user.id+"&symbol=eq."+symbol+"&timeframe=eq.M5&select=candle_open,open,high,low,close,tick_volume,spread_points&order=candle_open.asc&limit=5000",service);
-    if(candleRows.length<MIN_TRAIN+WALK_FORWARD_FOLDS*MIN_TEST)return json({error:"insufficient_history",symbol,candles:candleRows.length,required:900},409);
+    const candleRows=await rest("market_candles?user_id=eq."+user.id+"&symbol=eq."+symbol+"&timeframe=eq.M5&select=candle_open,open,high,low,close,tick_volume,spread_points&order=candle_open.desc&limit=5000",service);
+    if(candleRows.length<MIN_HISTORY)return json({error:"insufficient_history",symbol,candles:candleRows.length,required:MIN_HISTORY},409);
+    candleRows.reverse(); // Query newest-first so the rolling 5,000-candle window advances as new data arrives.
     const bars=candleRows.map((b:any)=>({...b,open:num(b.open,"open",Number.MIN_VALUE),high:num(b.high,"high",Number.MIN_VALUE),
       low:num(b.low,"low",Number.MIN_VALUE),close:num(b.close,"close",Number.MIN_VALUE),spread_points:num(b.spread_points,"spread",0)}));
     for(let i=1;i<bars.length;i++)if(Date.parse(bars[i].candle_open)<=Date.parse(bars[i-1].candle_open))throw new Error("candles_not_chronological");
