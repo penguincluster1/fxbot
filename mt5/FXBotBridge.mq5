@@ -1,13 +1,16 @@
 #property strict
-#property version   "0.106"
+#property version   "0.107"
 #property description "FXBot read-only MT5 telemetry. Publishes demo heartbeat, Market Watch quotes/specifications and deal-history observations; never trades."
 
 input string BridgeBaseUrl = "http://127.0.0.1:8788";
 input int HeartbeatSeconds = 15;
 input int MarketSeconds = 5;
 input int MaxSymbolsPerBatch = 12;
+input int CandleBatchSeconds = 15;
 int g_market_selected=0, g_market_valid=0, g_market_result=0, g_market_error=0, g_market_bytes=0;
 long g_market_diag_time=0;
+int g_eurusd_backfill_start_pos=1;
+bool g_eurusd_backfill_done=false;
 
 string JsonEscape(const string value)
 {
@@ -28,6 +31,7 @@ int OnInit()
 {
    if(!EventSetTimer(MathMax(5,HeartbeatSeconds))) return INIT_FAILED;
    Print("FXBot telemetry started READ-ONLY. No trade functions are present.");
+   SymbolSelect("EURUSD",true);
    SendHeartbeat();
    SendMarketBatch();
    SendCandleBatch();
@@ -46,7 +50,7 @@ void OnTimer()
       SendMarketBatch();
       last_market=TimeLocal();
    }
-   if(TimeLocal()-last_candle>=60)
+   if(TimeLocal()-last_candle>=MathMax(15,CandleBatchSeconds))
    {
       SendCandleBatch();
       last_candle=TimeLocal();
@@ -120,6 +124,59 @@ void SendCandleBatch()
 {
    if(!IsExpectedDemo() || !TerminalInfoInteger(TERMINAL_CONNECTED)) return;
    int server_offset=(int)(TimeCurrent()-TimeGMT());
+
+   // Backfill EURUSD completed M5 history in API-safe batches of at most 24 bars.
+   // CopyRates uses shift 1 to exclude the still-forming candle. The cursor
+   // advances only after the batch is accepted by the bridge.
+   if(!g_eurusd_backfill_done)
+   {
+      int available=Bars("EURUSD",PERIOD_M5);
+      if(available<=1) return;
+      if(g_eurusd_backfill_start_pos>=available)
+      {
+         g_eurusd_backfill_done=true;
+         PrintFormat("FXBot EURUSD candle backfill complete: %d completed bars available",available-1);
+      }
+      else
+      {
+         MqlRates history[];
+         ArraySetAsSeries(history,false);
+         int copied=CopyRates("EURUSD",PERIOD_M5,g_eurusd_backfill_start_pos,24,history);
+         if(copied<=0)
+         {
+            PrintFormat("FXBot EURUSD history backfill waiting: start=%d available=%d copied=%d error=%d",
+                        g_eurusd_backfill_start_pos,available,copied,GetLastError());
+            return;
+         }
+         string history_items="";
+         int history_added=0;
+         for(int j=0;j<copied && history_added<24;j++)
+         {
+            if(history[j].time<=0 || history[j].open<=0 || history[j].high<=0 ||
+               history[j].low<=0 || history[j].close<=0) continue;
+            if(history_added>0) history_items+=",";
+            long utc_open=(long)history[j].time-server_offset;
+            history_items+=StringFormat(
+               "{\"symbol\":\"EURUSD\",\"timeframe\":\"M5\",\"candle_open\":%I64d,\"open\":%.10f,\"high\":%.10f,\"low\":%.10f,\"close\":%.10f,\"tick_volume\":%I64d,\"spread_points\":%d}",
+               utc_open,history[j].open,history[j].high,history[j].low,history[j].close,
+               history[j].tick_volume,(int)history[j].spread);
+            history_added++;
+         }
+         if(history_added<=0) return;
+         string history_payload=StringFormat(
+            "{\"type\":\"candle_batch\",\"login\":%I64d,\"server\":\"FBS-Demo\",\"is_demo\":true,\"server_matches\":true,\"candles\":[%s]}",
+            AccountInfoInteger(ACCOUNT_LOGIN),history_items);
+         if(PostJson("/mt5/candles",history_payload))
+         {
+            g_eurusd_backfill_start_pos+=copied;
+            PrintFormat("FXBot EURUSD history backfill accepted: %d bars; next shift=%d",
+                        history_added,g_eurusd_backfill_start_pos);
+         }
+         return;
+      }
+   }
+
+   // After the historical backfill, keep the latest closed candles fresh.
    string items="";
    int added=0;
    int total=SymbolsTotal(true);
