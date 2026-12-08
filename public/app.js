@@ -392,8 +392,8 @@ async function runBacktestEvaluation() {
   try {
     const {data,error}=await supabase.functions.invoke("backtest-evaluate",{body:{symbol}});
     if(error) throw error;
-    if(data?.error) throw new Error(data.error+(data.candles!==undefined?" ("+data.candles+" / "+(data.required||700)+" candles)":""));
-    message(note,"Completed 3 rolling walk-forward strategy evaluations for "+symbol+". Review the fold metrics and trade-by-trade log below. No orders were placed.","success");
+    if(data?.error) throw new Error(data.error+(data.candles!==undefined?" ("+data.candles+" / "+(data.required||600)+" candles)":""));
+    message(note,"Completed rolling walk-forward evaluations for "+symbol+". Review the fold metrics and trade-by-trade log below. No orders were placed.","success");
     const {data:{user}}=await supabase.auth.getUser();
     if(user) await loadBacktestEvaluations(user.id);
   } catch(e) {
