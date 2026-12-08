@@ -137,6 +137,8 @@ test("offline backtest runner is authenticated, cost-gated and never executes or
   assert.match(runner, /order=candle_open\.desc&limit=5000/);
   assert.match(runner, /candleRows\.reverse\(\)/);
   assert.match(runner, /minimum_trades_oos_total:MIN_TRADES/);
+  assert.match(runner, /out_of_sample:\{candles:MIN_TEST\*foldCount,metrics:oos\}/);
+  assert.doesNotMatch(runner, /WALK_FORWARD_FOLDS/);
   assert.match(runner, /entry_price:entry,exit_price:exitPrice/);
   assert.doesNotMatch(runner, /OrderSend|trade\/orders/i);
 });
