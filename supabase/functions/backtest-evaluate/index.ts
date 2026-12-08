@@ -147,7 +147,7 @@ function evaluate(bars:any[],name:string,cost:any,risk:any) {
     validation_rules:{folds:foldCount,minimum_train_candles:MIN_TRAIN,minimum_oos_candles_per_fold:MIN_TEST,
       minimum_trades_oos_total:MIN_TRADES,
       oos_net_profit_positive:true,oos_profit_factor_above:1,oos_drawdown_limit_pct:risk.max_drawdown_pct},
-    train:{candles:MIN_TRAIN,folds:folds.map(f=>({fold:f.fold,...f.training}))},out_of_sample:{candles:MIN_TEST*WALK_FORWARD_FOLDS,metrics:oos},
+    train:{candles:MIN_TRAIN,folds:folds.map(f=>({fold:f.fold,...f.training}))},out_of_sample:{candles:MIN_TEST*foldCount,metrics:oos},
     folds};
 }
 async function rest(path:string,service:string,method="GET",body?:unknown) {
