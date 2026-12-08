@@ -96,7 +96,7 @@ test("telemetry bridge exposes downstream HTTP validation details and handles ca
   assert.match(edge, /invalid_candle_open/);
 });
 
-test("backtest dashboard requires explicit costs and 900 M5 candles for expanding rolling folds", async () => {
+test("backtest dashboard requires explicit costs and 600 M5 candles for expanding rolling folds", async () => {
   const html = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
   const app = await readFile(new URL("../public/app.js", import.meta.url), "utf8");
   const migration = await readFile(new URL("../supabase/migrations/202612060001_add_backtest_cost_profiles_and_coverage.sql", import.meta.url), "utf8");
