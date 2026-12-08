@@ -142,7 +142,7 @@ function evaluate(bars:any[],name:string,cost:any,risk:any) {
   const pfPass=oos.profit_factor===null?oos.gross_profit>0:oos.profit_factor>1;
   const pass=enough&&oos.net_profit>0&&pfPass&&oos.max_drawdown_pct<=risk.max_drawdown_pct;
   return {status:!enough?"insufficient_trade_sample":pass?"eligible_for_demo_forward_test":"not_validated",
-    execution_enabled:false,strategy_ranked:false,walk_forward_method:"3 non-overlapping 100-candle OOS folds; each fold uses the immediately preceding 500 candles for training",
+    execution_enabled:false,strategy_ranked:false,walk_forward_method:"4 non-overlapping 100-candle OOS folds; each fold uses the immediately preceding 500 candles for training",
     validation_rules:{folds:WALK_FORWARD_FOLDS,minimum_train_candles:MIN_TRAIN,minimum_oos_candles_per_fold:MIN_TEST,
       minimum_trades_oos_total:MIN_TRADES,
       oos_net_profit_positive:true,oos_profit_factor_above:1,oos_drawdown_limit_pct:risk.max_drawdown_pct},
