@@ -178,3 +178,14 @@ test("strategy review is authenticated, completed-candle only and never executes
   assert.doesNotMatch(review, /OrderSend|trade\/orders/i);
 });
 
+
+test("MT5 bridge backfills EURUSD M5 history in bounded read-only batches", async () => {
+  const ea = await readFile(new URL("../mt5/FXBotBridge.mq5", import.meta.url), "utf8");
+  const telemetry = await readFile(new URL("../supabase/functions/mt5-telemetry/index.ts", import.meta.url), "utf8");
+  assert.match(ea, /g_eurusd_backfill_start_pos=1/);
+  assert.match(ea, /CopyRates\("EURUSD",PERIOD_M5,g_eurusd_backfill_start_pos,24,history\)/);
+  assert.match(ea, /g_eurusd_backfill_start_pos\+=copied/);
+  assert.match(ea, /CandleBatchSeconds = 15/);
+  assert.match(telemetry, /p\.candles\.length>24/);
+  assert.doesNotMatch(ea, /OrderSend\s*\(/);
+});
