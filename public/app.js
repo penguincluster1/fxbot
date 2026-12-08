@@ -267,13 +267,13 @@ async function loadBacktestReadiness(userId) {
   for (const symbol of symbols) {
     const count = coverage.get(symbol) || 0;
     const costOk = backtestProfiles.get(symbol)?.costs_confirmed === true;
-    const dataOk = count >= 900;
+    const dataOk = count >= 600;
     if (dataOk && costOk) ready++;
     const gate = dataOk && costOk ? "Data and costs ready" : !dataOk && !costOk
       ? "Need candles and costs" : !dataOk ? "Collect more candles" : "Costs saved · verify";
     const tr=document.createElement("tr");
     const costStatus = backtestProfiles.get(symbol) ? (costOk ? "Verified" : "Saved · unverified") : "Missing";
-    for (const value of [symbol, count + " / 900", costStatus, gate]) {
+    for (const value of [symbol, count + " / 600", costStatus, gate]) {
       const td=document.createElement("td"); td.textContent=value; tr.append(td);
     }
     body.append(tr);
@@ -282,7 +282,7 @@ async function loadBacktestReadiness(userId) {
   $("backtest-readiness-status").className = ready ? "tag green" : "tag";
   const selected=$("backtest-symbol").value;
   const selectedCount=coverage.get(selected)||0;
-  $("run-backtest-button").disabled=!(selectedCount>=900 && backtestProfiles.get(selected)?.costs_confirmed===true);
+  $("run-backtest-button").disabled=!(selectedCount>=600 && backtestProfiles.get(selected)?.costs_confirmed===true);
 }
 
 
