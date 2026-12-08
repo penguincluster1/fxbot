@@ -333,7 +333,13 @@ async function loadBacktestEvaluations(userId) {
     const tr=document.createElement("tr"),td=document.createElement("td");
     td.colSpan=7;td.textContent="No backtests completed yet.";tr.append(td);body.append(tr);return;
   }
+  // Show only the newest evaluation per strategy; older runs otherwise appear
+  // beside the current fold results and can be mistaken for part of this run.
+  const latestByStrategy = new Map();
   for (const item of data) {
+    if (!latestByStrategy.has(item.strategy_key)) latestByStrategy.set(item.strategy_key, item);
+  }
+  for (const item of latestByStrategy.values()) {
     const m=item.metrics?.out_of_sample?.metrics || {};
     const values=[item.symbol,item.strategy_key,String(item.metrics?.status || item.status).replaceAll("_"," "),
       Number(item.sample_trades||0),Number(m.net_profit||0).toFixed(2)+" USD",
