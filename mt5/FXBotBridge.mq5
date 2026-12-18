@@ -1,12 +1,15 @@
 #property strict
-#property version   "0.107"
-#property description "FXBot read-only MT5 telemetry. Publishes demo heartbeat, Market Watch quotes/specifications and deal-history observations; never trades."
+#property version   "0.108"
+#include <Trade/Trade.mqh>
+#property description "FXBot FBS-Demo bridge. Executes only server-issued, risk-checked demo commands; live trading is forbidden."
 
 input string BridgeBaseUrl = "http://127.0.0.1:8788";
 input int HeartbeatSeconds = 15;
 input int MarketSeconds = 5;
 input int MaxSymbolsPerBatch = 12;
 input int CandleBatchSeconds = 15;
+input int ExecutionPollSeconds = 5;
+CTrade g_trade;
 int g_market_selected=0, g_market_valid=0, g_market_result=0, g_market_error=0, g_market_bytes=0;
 long g_market_diag_time=0;
 int g_eurusd_backfill_start_pos=1;
@@ -29,8 +32,10 @@ bool IsExpectedDemo()
 
 int OnInit()
 {
-   if(!EventSetTimer(MathMax(5,HeartbeatSeconds))) return INIT_FAILED;
-   Print("FXBot telemetry started READ-ONLY. No trade functions are present.");
+   if(!EventSetTimer(5)) return INIT_FAILED;
+   g_trade.SetExpertMagicNumber(661218);
+   g_trade.SetDeviationInPoints(10);
+   Print("FXBot FBS-Demo bridge started. Execution requires a server-issued command and all server/local risk gates.");
    SymbolSelect("EURUSD",true);
    SendHeartbeat();
    SendMarketBatch();
@@ -59,6 +64,12 @@ void OnTimer()
    {
       SendDealBatch();
       last_deals=TimeLocal();
+   }
+   static datetime last_execution=0;
+   if(TimeLocal()-last_execution>=MathMax(2,ExecutionPollSeconds))
+   {
+      PollExecutionCommand();
+      last_execution=TimeLocal();
    }
 }
 
