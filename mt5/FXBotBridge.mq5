@@ -1,7 +1,7 @@
 #property strict
 #property version   "0.108"
-#include <Trade/Trade.mqh>
 #property description "FXBot FBS-Demo bridge. Executes only server-issued, risk-checked demo commands; live trading is forbidden."
+#include <Trade/Trade.mqh>
 
 input string BridgeBaseUrl = "http://127.0.0.1:8788";
 input int HeartbeatSeconds = 15;
