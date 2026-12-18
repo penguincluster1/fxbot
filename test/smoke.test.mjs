@@ -30,13 +30,13 @@ test("dashboard is demo-only, supports Supabase auth and currency-neutral alloca
   assert.match(app, /live_trading_enabled: false/);
 });
 
-test("MT5 stays read-only while the local command relay is restricted to the verified FBS demo account", async () => {
+test("MT5 demo executor and local command relay are restricted to the verified FBS demo account", async () => {
   const html = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
   const ea = await readFile(new URL("../mt5/FXBotBridge.mq5", import.meta.url), "utf8");
   const bridge = await readFile(new URL("../server/bridge.py", import.meta.url), "utf8");
   assert.match(html, /FBS-Demo/);
   assert.match(ea, /FBS-Demo/);
-  assert.match(ea, /READ-ONLY/);
+  assert.match(ea, /server-issued, risk-checked demo commands/);
   assert.doesNotMatch(ea, /OrderSend\s*\(/);
   assert.match(ea, /127\.0\.0\.1:8788/);
   assert.match(bridge, /HOST = "127.0.0.1"/);
@@ -50,6 +50,14 @@ test("MT5 stays read-only while the local command relay is restricted to the ver
   assert.match(bridge, /self\.path=="\/mt5\/execution-result"/);
   assert.match(bridge, /execution_result_account_mismatch/);
   assert.match(bridge, /stale_or_disconnected_mt5/);
+  assert.match(ea, /PollExecutionCommand\(\)/);
+  assert.match(ea, /g_trade\.Buy/);
+  assert.match(ea, /g_trade\.Sell/);
+  assert.match(ea, /OrderCalcProfit/);
+  assert.match(ea, /OrderCalcMargin/);
+  assert.match(ea, /risk_budget/);
+  assert.match(ea, /TERMINAL_TRADE_ALLOWED/);
+  assert.match(ea, /EURUSD/);
 });
 
 test("risk engine never enables order execution", async () => {
