@@ -15,6 +15,7 @@ PORT = int(os.environ.get("FXBOT_BRIDGE_PORT", "8788"))
 STATUS_FILE = Path(os.environ.get("FXBOT_STATUS_FILE", "/home/fxbot/data/mt5-status.json"))
 SUPABASE_TELEMETRY_URL = os.environ.get("FXBOT_SUPABASE_TELEMETRY_URL", "")
 SUPABASE_INGEST_TOKEN = os.environ.get("FXBOT_SUPABASE_INGEST_TOKEN", "")
+SUPABASE_EXECUTION_URL = os.environ.get("FXBOT_SUPABASE_EXECUTION_URL", "")
 MAX_BODY = 16_384
 ALLOWED_SERVER = "FBS-Demo"
 MARKET_QUEUE = Queue(maxsize=100)
@@ -55,16 +56,68 @@ class Handler(BaseHTTPRequestHandler):
             age=datetime.now(timezone.utc).timestamp()-state.get("received_at_epoch",0)
             state["connected"]=age<=45 and state.get("terminal_connected") is True
             state["heartbeat_age_seconds"]=max(0,int(age)); return self._send(200,state)
+        if self.path=="/mt5/commands":
+            if not SUPABASE_EXECUTION_URL or not SUPABASE_INGEST_TOKEN:
+                return self._send(503,{"error":"demo_execution_bridge_not_configured"})
+            try: state=json.loads(STATUS_FILE.read_text())
+            except (OSError,json.JSONDecodeError): return self._send(503,{"error":"no_verified_mt5_heartbeat"})
+            age=datetime.now(timezone.utc).timestamp()-state.get("received_at_epoch",0)
+            login=str(state.get("login",""))
+            if age>45 or state.get("terminal_connected") is not True:
+                return self._send(409,{"error":"stale_or_disconnected_mt5"})
+            if state.get("is_demo") is not True or state.get("server")!=ALLOWED_SERVER or state.get("server_matches") is not True:
+                return self._send(403,{"error":"fbs_demo_account_required"})
+            if not login.isdigit() or not 4<=len(login)<=20:
+                return self._send(400,{"error":"invalid_account_login"})
+            from urllib.parse import urlencode
+            url=SUPABASE_EXECUTION_URL+"?"+urlencode({"account_login":login,"server":ALLOWED_SERVER,"demo":"true"})
+            request=Request(url,headers={"Authorization":f"Bearer {SUPABASE_INGEST_TOKEN}"},method="GET")
+            try:
+                with urlopen(request,timeout=8) as response:
+                    return self._send(response.status,json.loads(response.read().decode("utf-8")))
+            except HTTPError as exc:
+                try: detail=json.loads(exc.read(2048).decode("utf-8","replace"))
+                except Exception: detail={"error":"execution_service_error"}
+                return self._send(exc.code,detail)
+            except (URLError,TimeoutError) as exc:
+                print(f"Demo command poll failed: {type(exc).__name__}: {exc}",flush=True)
+                return self._send(503,{"error":"execution_service_unavailable"})
         return self._send(404,{"error":"not_found"})
 
     def do_POST(self):
-        if self.path not in ("/mt5/heartbeat","/mt5/market","/mt5/candles","/mt5/deals"): return self._send(404,{"error":"not_found"})
+        if self.path not in ("/mt5/heartbeat","/mt5/market","/mt5/candles","/mt5/deals","/mt5/execution-result"): return self._send(404,{"error":"not_found"})
         try:
             length=int(self.headers.get("Content-Length","0"))
             if length<2 or length>MAX_BODY: return self._send(413,{"error":"invalid_body_size"})
             raw=self.rfile.read(length)
             if len(raw)!=length: return self._send(400,{"error":"incomplete_body"})
             payload=json.loads(raw)
+            if self.path=="/mt5/execution-result":
+                if not SUPABASE_EXECUTION_URL or not SUPABASE_INGEST_TOKEN:
+                    return self._send(503,{"error":"demo_execution_bridge_not_configured"})
+                try: state=json.loads(STATUS_FILE.read_text())
+                except (OSError,json.JSONDecodeError): return self._send(503,{"error":"no_verified_mt5_heartbeat"})
+                age=datetime.now(timezone.utc).timestamp()-state.get("received_at_epoch",0)
+                if age>45 or state.get("terminal_connected") is not True:
+                    return self._send(409,{"error":"stale_or_disconnected_mt5"})
+                if state.get("is_demo") is not True or state.get("server")!=ALLOWED_SERVER or state.get("server_matches") is not True:
+                    return self._send(403,{"error":"fbs_demo_account_required"})
+                if payload.get("is_demo") is not True or payload.get("server")!=ALLOWED_SERVER or str(payload.get("account_login",""))!=str(state.get("login","")):
+                    return self._send(403,{"error":"execution_result_account_mismatch"})
+                request=Request(SUPABASE_EXECUTION_URL,data=json.dumps(payload,separators=(",",":")).encode(),
+                    headers={"Content-Type":"application/json","Authorization":f"Bearer {SUPABASE_INGEST_TOKEN}"},method="POST")
+                try:
+                    with urlopen(request,timeout=8) as response:
+                        try: detail=json.loads(response.read().decode("utf-8"))
+                        except Exception: detail={"accepted":True}
+                        return self._send(response.status,detail)
+                except HTTPError as exc:
+                    try: detail=json.loads(exc.read(2048).decode("utf-8","replace"))
+                    except Exception: detail={"error":"execution_service_error"}
+                    return self._send(exc.code,detail)
+                except (URLError,TimeoutError) as exc:
+                    print(f"Demo execution result forwarding failed: {type(exc).__name__}: {exc}",flush=True)
+                    return self._send(503,{"error":"execution_service_unavailable"})
             if self.path=="/mt5/heartbeat":
                 required={"login","server","currency","balance","equity","is_demo","server_matches","terminal_connected","observed_at"}
                 if not required.issubset(payload): return self._send(400,{"error":"missing_fields"})
