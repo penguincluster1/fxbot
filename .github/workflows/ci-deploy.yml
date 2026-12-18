@@ -39,6 +39,9 @@ jobs:
       - name: Run tests
         run: npm test
 
+      - name: Check Python bridge syntax
+        run: python3 -m py_compile server/bridge.py
+
       - name: Run Python risk-engine tests
         run: python3 -m unittest discover -s test -p 'test_*.py' -v
 
