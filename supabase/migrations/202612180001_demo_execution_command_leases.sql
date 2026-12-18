@@ -115,7 +115,7 @@ create or replace function public.report_fxbot_demo_order(
 ) returns jsonb language plpgsql security definer set search_path=public,pg_temp as $$
 declare v_order public.trade_orders%rowtype;
 begin
-  if p_status not in ('filled','partially_filled','rejected','failed')
+  if p_status not in ('submitted','filled','partially_filled','rejected','failed')
     or p_account_login !~ '^[0-9]{4,20}$' then
     return jsonb_build_object('accepted',false,'reason','invalid_result');
   end if;
@@ -125,8 +125,67 @@ begin
     and claim_expires_at>now() for update;
   if not found then return jsonb_build_object('accepted',false,'reason','claim_not_found_or_expired'); end if;
 
-  if p_status in ('filled','partially_filled') then
-    if coalesce(p_broker_ticket,'') !~ '^[0-9]{1,20}$'
+  if p_status='submitted' then
+    if coalesce(p_broker_ticket,'') !~ '^[0-9]{1,20}
+      or p_fill_price is null or p_fill_price<=0
+      or p_fill_volume is null or p_fill_volume<=0 or p_fill_volume>v_order.volume then
+      return jsonb_build_object('accepted',false,'reason','invalid_fill_report');
+    end if;
+    insert into public.trade_positions(user_id,broker_ticket,symbol,side,volume,entry_price,stop_loss,take_profit,status)
+    values(p_user_id,p_broker_ticket,v_order.symbol,v_order.side,p_fill_volume,p_fill_price,
+      v_order.stop_loss,v_order.take_profit,'open')
+    on conflict(user_id,broker_ticket) do nothing;
+    update public.trade_orders set status=p_status,broker_ticket=p_broker_ticket,
+      execution_result=jsonb_build_object('fill_price',p_fill_price,'fill_volume',p_fill_volume),
+      error_message=null,claim_token=null,updated_at=now() where id=v_order.id;
+    update public.trade_signals set status='executed' where id=v_order.signal_id and user_id=p_user_id;
+  else
+    update public.trade_orders set status=p_status,
+      error_message=left(coalesce(p_error,'Broker rejected the demo order.'),500),
+      execution_result=jsonb_build_object('broker_ticket',p_broker_ticket),
+      claim_token=null,updated_at=now() where id=v_order.id;
+  end if;
+  return jsonb_build_object('accepted',true,'order_id',v_order.id,'status',p_status);
+end; $$;
+
+revoke all on function public.claim_fxbot_demo_order(uuid,text) from public,anon,authenticated;
+revoke all on function public.report_fxbot_demo_order(uuid,text,uuid,uuid,text,text,numeric,numeric,text) from public,anon,authenticated;
+grant execute on function public.claim_fxbot_demo_order(uuid,text) to service_role;
+grant execute on function public.report_fxbot_demo_order(uuid,text,uuid,uuid,text,text,numeric,numeric,text) to service_role;
+ then
+      return jsonb_build_object('accepted',false,'reason','invalid_broker_ticket');
+    end if;
+    update public.trade_orders set status='submitted',broker_ticket=p_broker_ticket,
+      execution_result=jsonb_build_object('broker_acknowledged',true),
+      error_message=null,claim_token=null,updated_at=now() where id=v_order.id;
+  elsif p_status in ('filled','partially_filled') then
+    if coalesce(p_broker_ticket,'') !~ '^[0-9]{1,20}
+      or p_fill_price is null or p_fill_price<=0
+      or p_fill_volume is null or p_fill_volume<=0 or p_fill_volume>v_order.volume then
+      return jsonb_build_object('accepted',false,'reason','invalid_fill_report');
+    end if;
+    insert into public.trade_positions(user_id,broker_ticket,symbol,side,volume,entry_price,stop_loss,take_profit,status)
+    values(p_user_id,p_broker_ticket,v_order.symbol,v_order.side,p_fill_volume,p_fill_price,
+      v_order.stop_loss,v_order.take_profit,'open')
+    on conflict(user_id,broker_ticket) do nothing;
+    update public.trade_orders set status=p_status,broker_ticket=p_broker_ticket,
+      execution_result=jsonb_build_object('fill_price',p_fill_price,'fill_volume',p_fill_volume),
+      error_message=null,claim_token=null,updated_at=now() where id=v_order.id;
+    update public.trade_signals set status='executed' where id=v_order.signal_id and user_id=p_user_id;
+  else
+    update public.trade_orders set status=p_status,
+      error_message=left(coalesce(p_error,'Broker rejected the demo order.'),500),
+      execution_result=jsonb_build_object('broker_ticket',p_broker_ticket),
+      claim_token=null,updated_at=now() where id=v_order.id;
+  end if;
+  return jsonb_build_object('accepted',true,'order_id',v_order.id,'status',p_status);
+end; $$;
+
+revoke all on function public.claim_fxbot_demo_order(uuid,text) from public,anon,authenticated;
+revoke all on function public.report_fxbot_demo_order(uuid,text,uuid,uuid,text,text,numeric,numeric,text) from public,anon,authenticated;
+grant execute on function public.claim_fxbot_demo_order(uuid,text) to service_role;
+grant execute on function public.report_fxbot_demo_order(uuid,text,uuid,uuid,text,text,numeric,numeric,text) to service_role;
+
       or p_fill_price is null or p_fill_price<=0
       or p_fill_volume is null or p_fill_volume<=0 or p_fill_volume>v_order.volume then
       return jsonb_build_object('accepted',false,'reason','invalid_fill_report');
