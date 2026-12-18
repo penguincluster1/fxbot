@@ -57,7 +57,10 @@ test("MT5 demo executor and local command relay are restricted to the verified F
   assert.match(ea, /OrderCalcMargin/);
   assert.match(ea, /risk_budget/);
   assert.match(ea, /TERMINAL_TRADE_ALLOWED/);
+  assert.match(ea, /TRADE_RETCODE_PLACED/);
+  assert.match(ea, /ReportExecution\(order_id,claim_token,"submitted"/);
   assert.match(ea, /EURUSD/);
+  assert.match(migration, /'submitted','filled'/);
 });
 
 test("risk engine never enables order execution", async () => {
