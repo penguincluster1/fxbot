@@ -34,6 +34,7 @@ test("MT5 demo executor and local command relay are restricted to the verified F
   const html = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
   const ea = await readFile(new URL("../mt5/FXBotBridge.mq5", import.meta.url), "utf8");
   const bridge = await readFile(new URL("../server/bridge.py", import.meta.url), "utf8");
+  const migration = await readFile(new URL("../supabase/migrations/202612180001_demo_execution_command_leases.sql", import.meta.url), "utf8");
   assert.match(html, /FBS-Demo/);
   assert.match(ea, /FBS-Demo/);
   assert.match(ea, /server-issued, risk-checked demo commands/);
