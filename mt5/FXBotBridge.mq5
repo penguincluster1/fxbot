@@ -318,3 +318,230 @@ void SendMarketBatch()
       AccountInfoInteger(ACCOUNT_LOGIN),server_utc_offset_seconds,items);
    PostJson("/mt5/market",payload);
 }
+
+
+string JsonValue(const string json,const string key)
+{
+   string token="\""+key+"\"";
+   int pos=StringFind(json,token);
+   if(pos<0) return "";
+   int colon=StringFind(json,":",pos+StringLen(token));
+   if(colon<0) return "";
+   int start=colon+1, length=StringLen(json);
+   while(start<length && StringGetCharacter(json,start)<=32) start++;
+   if(start>=length) return "";
+   if(StringGetCharacter(json,start)==34)
+   {
+      start++;
+      int end=start;
+      while(end<length)
+      {
+         ushort ch=StringGetCharacter(json,end);
+         if(ch==34 && (end==start || StringGetCharacter(json,end-1)!=92)) break;
+         end++;
+      }
+      if(end>=length) return "";
+      return StringSubstr(json,start,end-start);
+   }
+   int end=start;
+   while(end<length)
+   {
+      ushort ch=StringGetCharacter(json,end);
+      if(ch==44 || ch==125 || ch==93 || ch<=32) break;
+      end++;
+   }
+   return StringSubstr(json,start,end-start);
+}
+
+void ReportExecution(const string order_id,const string claim_token,const string status,
+                     const string broker_ticket,const double fill_price,
+                     const double fill_volume,const string error)
+{
+   string payload=StringFormat(
+      "{\"is_demo\":true,\"server\":\"FBS-Demo\",\"account_login\":\"%I64d\",\"order_id\":\"%s\",\"claim_token\":\"%s\",\"status\":\"%s\",\"broker_ticket\":\"%s\",\"fill_price\":%.10f,\"fill_volume\":%.4f,\"error\":\"%s\"}",
+      AccountInfoInteger(ACCOUNT_LOGIN),JsonEscape(order_id),JsonEscape(claim_token),
+      JsonEscape(status),JsonEscape(broker_ticket),fill_price,fill_volume,JsonEscape(error));
+   PostJson("/mt5/execution-result",payload);
+}
+
+void RejectExecution(const string order_id,const string claim_token,const string reason)
+{
+   PrintFormat("FXBot demo order %s rejected by local guard: %s",order_id,reason);
+   ReportExecution(order_id,claim_token,"rejected","",0,0,reason);
+}
+
+void ExecuteDemoCommand(const string response)
+{
+   string order_id=JsonValue(response,"order_id");
+   string claim_token=JsonValue(response,"claim_token");
+   string login=JsonValue(response,"account_login");
+   string server=JsonValue(response,"server");
+   string symbol=JsonValue(response,"symbol");
+   string side=JsonValue(response,"side");
+   string order_type=JsonValue(response,"order_type");
+   string risk_currency=JsonValue(response,"risk_currency");
+   string client_order_id=JsonValue(response,"client_order_id");
+   double volume=StringToDouble(JsonValue(response,"volume"));
+   double stop_loss=StringToDouble(JsonValue(response,"stop_loss"));
+   double take_profit=StringToDouble(JsonValue(response,"take_profit"));
+   double risk_budget=StringToDouble(JsonValue(response,"risk_budget"));
+   double margin_budget=StringToDouble(JsonValue(response,"margin_budget"));
+   double expires_epoch=StringToDouble(JsonValue(response,"expires_at_epoch"));
+
+   if(order_id=="" || claim_token=="" || login!=IntegerToString(AccountInfoInteger(ACCOUNT_LOGIN)))
+   {
+      Print("FXBot ignored incomplete or mismatched demo execution command.");
+      return;
+   }
+   if(!IsExpectedDemo() || server!="FBS-Demo" || !TerminalInfoInteger(TERMINAL_CONNECTED))
+   {
+      RejectExecution(order_id,claim_token,"FBS-Demo terminal identity or connection check failed");
+      return;
+   }
+   if(expires_epoch<=0 || (double)TimeGMT()>expires_epoch)
+   {
+      RejectExecution(order_id,claim_token,"command_expired");
+      return;
+   }
+   if(symbol!="EURUSD" || order_type!="market" || (side!="buy" && side!="sell"))
+   {
+      RejectExecution(order_id,claim_token,"unsupported_symbol_side_or_order_type");
+      return;
+   }
+   if(risk_currency!=AccountInfoString(ACCOUNT_CURRENCY) || risk_budget<=0 || margin_budget<=0)
+   {
+      RejectExecution(order_id,claim_token,"risk_currency_or_budget_invalid");
+      return;
+   }
+   if(!TerminalInfoInteger(TERMINAL_TRADE_ALLOWED) || !MQLInfoInteger(MQL_TRADE_ALLOWED) ||
+      !AccountInfoInteger(ACCOUNT_TRADE_ALLOWED))
+   {
+      RejectExecution(order_id,claim_token,"terminal_or_account_trading_disabled");
+      return;
+   }
+   if(PositionsTotal()>0 || OrdersTotal()>0)
+   {
+      RejectExecution(order_id,claim_token,"existing_position_or_pending_order");
+      return;
+   }
+   if(!SymbolSelect(symbol,true) || SymbolInfoInteger(symbol,SYMBOL_TRADE_MODE)!=SYMBOL_TRADE_MODE_FULL)
+   {
+      RejectExecution(order_id,claim_token,"symbol_not_available_for_full_trading");
+      return;
+   }
+
+   MqlTick tick;
+   if(!SymbolInfoTick(symbol,tick) || tick.bid<=0 || tick.ask<tick.bid)
+   {
+      RejectExecution(order_id,claim_token,"invalid_live_quote");
+      return;
+   }
+   double point=SymbolInfoDouble(symbol,SYMBOL_POINT);
+   if(point<=0)
+   {
+      RejectExecution(order_id,claim_token,"invalid_symbol_point");
+      return;
+   }
+   double spread=(tick.ask-tick.bid)/point;
+   if(spread>20)
+   {
+      RejectExecution(order_id,claim_token,"spread_above_20_points");
+      return;
+   }
+
+   double volume_min=SymbolInfoDouble(symbol,SYMBOL_VOLUME_MIN);
+   double volume_max=SymbolInfoDouble(symbol,SYMBOL_VOLUME_MAX);
+   double volume_step=SymbolInfoDouble(symbol,SYMBOL_VOLUME_STEP);
+   if(volume<=0 || volume<volume_min || volume>volume_max || volume_step<=0 ||
+      MathAbs(volume/volume_step-MathRound(volume/volume_step))>0.000001)
+   {
+      RejectExecution(order_id,claim_token,"volume_outside_broker_limits");
+      return;
+   }
+
+   double entry=(side=="buy"?tick.ask:tick.bid);
+   long stops_level=SymbolInfoInteger(symbol,SYMBOL_TRADE_STOPS_LEVEL);
+   double min_distance=(double)stops_level*point;
+   if(side=="buy")
+   {
+      if(!(stop_loss<entry && take_profit>entry) ||
+         entry-stop_loss<min_distance || take_profit-entry<min_distance)
+      {
+         RejectExecution(order_id,claim_token,"invalid_buy_stop_or_target_distance");
+         return;
+      }
+   }
+   else
+   {
+      if(!(take_profit<entry && stop_loss>entry) ||
+         stop_loss-entry<min_distance || entry-take_profit<min_distance)
+      {
+         RejectExecution(order_id,claim_token,"invalid_sell_stop_or_target_distance");
+         return;
+      }
+   }
+
+   ENUM_ORDER_TYPE order_kind=(side=="buy"?ORDER_TYPE_BUY:ORDER_TYPE_SELL);
+   double estimated_profit=0;
+   if(!OrderCalcProfit(order_kind,symbol,volume,entry,stop_loss,estimated_profit) ||
+      MathAbs(estimated_profit)>risk_budget+0.0001)
+   {
+      RejectExecution(order_id,claim_token,"local_stop_loss_risk_exceeds_server_budget");
+      return;
+   }
+   double required_margin=0;
+   if(!OrderCalcMargin(order_kind,symbol,volume,entry,required_margin) ||
+      required_margin>AccountInfoDouble(ACCOUNT_MARGIN_FREE) ||
+      required_margin>margin_budget)
+   {
+      RejectExecution(order_id,claim_token,"margin_exceeds_free_margin_or_allocation");
+      return;
+   }
+
+   string comment="FXB"+StringSubstr(client_order_id,0,24);
+   g_trade.SetTypeFillingBySymbol(symbol);
+   bool sent=false;
+   if(side=="buy") sent=g_trade.Buy(volume,symbol,0.0,stop_loss,take_profit,comment);
+   else sent=g_trade.Sell(volume,symbol,0.0,stop_loss,take_profit,comment);
+
+   uint retcode=g_trade.ResultRetcode();
+   if(!sent || (retcode!=TRADE_RETCODE_DONE && retcode!=TRADE_RETCODE_DONE_PARTIAL))
+   {
+      RejectExecution(order_id,claim_token,g_trade.ResultRetcodeDescription());
+      return;
+   }
+
+   string broker_ticket=StringFormat("%I64u",g_trade.ResultOrder());
+   string result_status=(retcode==TRADE_RETCODE_DONE_PARTIAL?"partially_filled":"filled");
+   double fill_price=g_trade.ResultPrice();
+   double fill_volume=g_trade.ResultVolume();
+   if(fill_price<=0 || fill_volume<=0)
+   {
+      ReportExecution(order_id,claim_token,"failed",broker_ticket,0,0,
+                      "Broker accepted order but returned incomplete fill details; manual reconciliation required");
+      return;
+   }
+   PrintFormat("FXBot FBS-Demo order submitted: %s %s %.2f lots, ticket=%s",
+               side,symbol,fill_volume,broker_ticket);
+   ReportExecution(order_id,claim_token,result_status,broker_ticket,fill_price,fill_volume,"");
+}
+
+void PollExecutionCommand()
+{
+   if(!IsExpectedDemo() || !TerminalInfoInteger(TERMINAL_CONNECTED)) return;
+   char data[],result[];
+   string result_headers;
+   ArrayResize(data,0);
+   ResetLastError();
+   int code=WebRequest("GET",BridgeBaseUrl+"/mt5/commands","Connection: close\r\n",7000,
+                       data,result,result_headers);
+   if(code<200 || code>=300)
+   {
+      if(code!=409 && code!=503)
+         PrintFormat("FXBot demo command poll failed: HTTP=%d error=%d",code,GetLastError());
+      return;
+   }
+   string response=CharArrayToString(result,0,-1,CP_UTF8);
+   if(response=="" || StringFind(response,"\"command\":null")>=0) return;
+   ExecuteDemoCommand(response);
+}
