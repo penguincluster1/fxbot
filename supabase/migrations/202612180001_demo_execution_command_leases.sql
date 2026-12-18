@@ -53,6 +53,7 @@ begin
     and bc.broker_server='FBS-Demo' and bc.account_login=p_account_login
     and bc.connection_status='connected' and bc.terminal_connected=true
     and bc.last_heartbeat_at>now()-interval '45 seconds'
+    and bc.account_currency=bs.starting_balance_currency and bs.starting_balance_currency='USD'
     and bc.account_equity>0 and bc.open_positions<bs.max_open_positions;
   if not found or v_allocation is null or v_allocation<=0
     or v_day_start_equity is null or v_day_start_equity<=0 then return null; end if;
