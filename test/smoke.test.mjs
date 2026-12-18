@@ -30,7 +30,7 @@ test("dashboard is demo-only, supports Supabase auth and currency-neutral alloca
   assert.match(app, /live_trading_enabled: false/);
 });
 
-test("FBS demo bridge remains read-only and validates the exact demo server", async () => {
+test("MT5 stays read-only while the local command relay is restricted to the verified FBS demo account", async () => {
   const html = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
   const ea = await readFile(new URL("../mt5/FXBotBridge.mq5", import.meta.url), "utf8");
   const bridge = await readFile(new URL("../server/bridge.py", import.meta.url), "utf8");
@@ -45,6 +45,11 @@ test("FBS demo bridge remains read-only and validates the exact demo server", as
   assert.match(bridge, /payload\["server"\]\s*!=\s*ALLOWED_SERVER/);
   assert.match(bridge, /market_batch/);
   assert.match(bridge, /SUPABASE_TELEMETRY_URL/);
+  assert.match(bridge, /SUPABASE_EXECUTION_URL/);
+  assert.match(bridge, /self\.path=="\/mt5\/commands"/);
+  assert.match(bridge, /self\.path=="\/mt5\/execution-result"/);
+  assert.match(bridge, /execution_result_account_mismatch/);
+  assert.match(bridge, /stale_or_disconnected_mt5/);
 });
 
 test("risk engine never enables order execution", async () => {
@@ -191,4 +196,24 @@ test("MT5 bridge backfills EURUSD M5 history in bounded read-only batches", asyn
   assert.match(ea, /CandleBatchSeconds = 15/);
   assert.match(telemetry, /p\.candles\.length>24/);
   assert.doesNotMatch(ea, /OrderSend\s*\(/);
+});
+
+test("demo execution command queue is leased, risk-gated and disabled until auto mode is explicitly enabled", async () => {
+  const migration = await readFile(new URL("../supabase/migrations/202612180001_demo_execution_command_leases.sql", import.meta.url), "utf8");
+  const endpoint = await readFile(new URL("../supabase/functions/mt5-execution/index.ts", import.meta.url), "utf8");
+  const telemetry = await readFile(new URL("../supabase/functions/mt5-telemetry/index.ts", import.meta.url), "utf8");
+  assert.match(migration, /bs\.mode='automatic'/);
+  assert.match(migration, /bs\.auto_trading_enabled=true/);
+  assert.match(migration, /bs\.live_trading_enabled=false/);
+  assert.match(migration, /bc\.broker_server='FBS-Demo'/);
+  assert.match(migration, /o\.symbol='EURUSD'/);
+  assert.match(migration, /ms\.captured_at>now\(\)-interval '5 seconds'/);
+  assert.match(migration, /claim_token/);
+  assert.match(migration, /Execution lease expired; broker state requires manual reconciliation/);
+  assert.match(migration, /minimum_lot_exceeds_risk_budget|v_risk_amount/);
+  assert.match(endpoint, /FXBOT_INGEST_TOKEN/);
+  assert.match(endpoint, /claim_fxbot_demo_order/);
+  assert.match(endpoint, /report_fxbot_demo_order/);
+  assert.match(endpoint, /verified_fbs_demo_identity_required/);
+  assert.match(telemetry, /equity_snapshots/);
 });
