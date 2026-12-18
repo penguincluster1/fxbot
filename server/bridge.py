@@ -15,7 +15,7 @@ PORT = int(os.environ.get("FXBOT_BRIDGE_PORT", "8788"))
 STATUS_FILE = Path(os.environ.get("FXBOT_STATUS_FILE", "/home/fxbot/data/mt5-status.json"))
 SUPABASE_TELEMETRY_URL = os.environ.get("FXBOT_SUPABASE_TELEMETRY_URL", "")
 SUPABASE_INGEST_TOKEN = os.environ.get("FXBOT_SUPABASE_INGEST_TOKEN", "")
-SUPABASE_EXECUTION_URL = os.environ.get("FXBOT_SUPABASE_EXECUTION_URL", "")
+SUPABASE_EXECUTION_URL = os.environ.get("FXBOT_SUPABASE_EXECUTION_URL", SUPABASE_TELEMETRY_URL.rsplit("/", 1)[0] + "/mt5-execution" if SUPABASE_TELEMETRY_URL else "")
 MAX_BODY = 16_384
 ALLOWED_SERVER = "FBS-Demo"
 MARKET_QUEUE = Queue(maxsize=100)
