@@ -87,6 +87,24 @@ Deno.serve(async(req:Request)=>{
   const row={user_id:userId,broker:"FBS",platform:"MT5",environment:"demo",account_login:login,broker_server:"FBS-Demo",broker_company:String(p.company??"FBS Markets Inc.").slice(0,120),account_currency:currency,account_balance:balance,account_equity:equity,open_positions:positions,terminal_connected:connected,connection_status:connected?"connected":"error",last_heartbeat_at:new Date().toISOString(),updated_at:new Date().toISOString()};
   const res=await fetch(`${base}/rest/v1/broker_connections?on_conflict=user_id,broker,platform`,{method:"POST",headers:{"Content-Type":"application/json","apikey":key,"Authorization":`Bearer ${key}`,"Prefer":"resolution=merge-duplicates,return=minimal"},body:JSON.stringify(row)});
   if(!res.ok){console.error("broker_connections upsert failed",res.status,(await res.text()).slice(0,400));return json(502,{error:"database_write_failed"});}
+  // Keep a lightweight equity trail for the server-side daily-loss lockout.
+  // At most one snapshot per account per minute; a failed snapshot never weakens execution checks.
+  const snapshotCutoff=new Date(Date.now()-60000).toISOString();
+  const snapshotUrl=`${base}/rest/v1/equity_snapshots?user_id=eq.${encodeURIComponent(userId)}&select=id&captured_at=gte.${encodeURIComponent(snapshotCutoff)}&limit=1`;
+  const recentSnapshot=await fetch(snapshotUrl,{headers:{"apikey":key,"Authorization":`Bearer ${key}`}});
+  if(recentSnapshot.ok){
+    const existing=await recentSnapshot.json();
+    if(!Array.isArray(existing)||existing.length===0){
+      const snapshotRes=await fetch(`${base}/rest/v1/equity_snapshots`,{
+        method:"POST",
+        headers:{"Content-Type":"application/json","apikey":key,"Authorization":`Bearer ${key}`,"Prefer":"return=minimal"},
+        body:JSON.stringify({user_id:userId,balance,equity,currency,captured_at:new Date().toISOString()})
+      });
+      if(!snapshotRes.ok) console.error("equity snapshot insert failed",snapshotRes.status,(await snapshotRes.text()).slice(0,300));
+    }
+  }else{
+    console.error("equity snapshot lookup failed",recentSnapshot.status,(await recentSnapshot.text()).slice(0,300));
+  }
   if(p.market_diagnostic && typeof p.market_diagnostic==="object"){
     const d=p.market_diagnostic;
     const event={user_id:userId,severity:"info",event_type:"mt5_market_diagnostic",message:"MT5 market telemetry diagnostic",details:{selected:Number(d.selected)||0,valid:Number(d.valid)||0,result:Number(d.result)||0,error:Number(d.error)||0,bytes:Number(d.bytes)||0,observed_at:Number(d.observed_at)||0}};
