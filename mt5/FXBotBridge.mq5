@@ -483,15 +483,17 @@ void ExecuteDemoCommand(const string response)
    }
 
    ENUM_ORDER_TYPE order_kind=(side=="buy"?ORDER_TYPE_BUY:ORDER_TYPE_SELL);
+   // Reserve the full 10-point allowed execution deviation in the local loss estimate.
+   double risk_entry=entry+(side=="buy"?10.0:-10.0)*point;
    double estimated_profit=0;
-   if(!OrderCalcProfit(order_kind,symbol,volume,entry,stop_loss,estimated_profit) ||
+   if(!OrderCalcProfit(order_kind,symbol,volume,risk_entry,stop_loss,estimated_profit) ||
       MathAbs(estimated_profit)>risk_budget+0.0001)
    {
       RejectExecution(order_id,claim_token,"local_stop_loss_risk_exceeds_server_budget");
       return;
    }
    double required_margin=0;
-   if(!OrderCalcMargin(order_kind,symbol,volume,entry,required_margin) ||
+   if(!OrderCalcMargin(order_kind,symbol,volume,risk_entry,required_margin) ||
       required_margin>AccountInfoDouble(ACCOUNT_MARGIN_FREE) ||
       required_margin>margin_budget)
    {
