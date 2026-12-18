@@ -10,6 +10,7 @@ input int MaxSymbolsPerBatch = 12;
 input int CandleBatchSeconds = 15;
 input int ExecutionPollSeconds = 5;
 CTrade g_trade;
+void PollExecutionCommand();
 int g_market_selected=0, g_market_valid=0, g_market_result=0, g_market_error=0, g_market_bytes=0;
 long g_market_diag_time=0;
 int g_eurusd_backfill_start_pos=1;
@@ -505,13 +506,22 @@ void ExecuteDemoCommand(const string response)
    else sent=g_trade.Sell(volume,symbol,0.0,stop_loss,take_profit,comment);
 
    uint retcode=g_trade.ResultRetcode();
+   string broker_ticket=StringFormat("%I64u",g_trade.ResultOrder());
+   if(sent && retcode==TRADE_RETCODE_PLACED)
+   {
+      if(g_trade.ResultOrder()==0)
+         ReportExecution(order_id,claim_token,"failed","",0,0,
+                         "Broker acknowledged order without a ticket; manual reconciliation required");
+      else
+         ReportExecution(order_id,claim_token,"submitted",broker_ticket,0,0,"");
+      return;
+   }
    if(!sent || (retcode!=TRADE_RETCODE_DONE && retcode!=TRADE_RETCODE_DONE_PARTIAL))
    {
       RejectExecution(order_id,claim_token,g_trade.ResultRetcodeDescription());
       return;
    }
 
-   string broker_ticket=StringFormat("%I64u",g_trade.ResultOrder());
    string result_status=(retcode==TRADE_RETCODE_DONE_PARTIAL?"partially_filled":"filled");
    double fill_price=g_trade.ResultPrice();
    double fill_volume=g_trade.ResultVolume();
