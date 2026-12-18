@@ -206,6 +206,10 @@ test("demo execution command queue is leased, risk-gated and disabled until auto
   assert.match(migration, /bs\.auto_trading_enabled=true/);
   assert.match(migration, /bs\.live_trading_enabled=false/);
   assert.match(migration, /bc\.broker_server='FBS-Demo'/);
+  assert.match(migration, /e\.sample_trades>=30/);
+  assert.match(migration, /eligible_for_demo_forward_test/);
+  assert.match(migration, /e\.tested_to>now\(\)-interval '24 hours'/);
+  assert.match(migration, /risk_budget/);
   assert.match(migration, /o\.symbol='EURUSD'/);
   assert.match(migration, /ms\.captured_at>now\(\)-interval '5 seconds'/);
   assert.match(migration, /claim_token/);
