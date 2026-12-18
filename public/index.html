@@ -18,7 +18,7 @@
   <main class="shell">
     <section class="welcome">
       <div><p class="eyebrow">TRADING CONTROL CENTRE</p><h1>Good trading starts with controlled risk.</h1><p class="muted">Sign in to save your demo configuration and review your trading setup.</p></div>
-      <div class="status-card"><span class="status-dot"></span><div><strong>Demo environment only</strong><small>Live trading is disabled in this build</small></div></div>
+      <div class="status-card"><span class="status-dot"></span><div><strong>Demo environment only</strong><small>Demo order execution is being built; live trading stays disabled</small></div></div>
     </section>
     <section id="auth-panel" class="panel auth-panel">
       <div class="panel-head"><div><p class="eyebrow">ACCOUNT ACCESS</p><h2>Sign in or create your FXBot account</h2></div><span class="tag">Supabase Auth</span></div>
@@ -47,13 +47,13 @@
           <div><span>Account</span><strong id="broker-account">—</strong></div>
           <div><span>Last heartbeat</span><strong id="broker-last-seen">Not received</strong></div>
         </div>
-        <p class="notice">Broker balance and equity are shown in the FBS account currency. The configured allocation is a separate risk and margin cap. No order execution or live trading is enabled.</p>
+        <p class="notice">Broker balance and equity are shown in the FBS account currency. The configured allocation is a separate risk and margin cap. Demo orders require individual approval. Live trading is permanently disabled.</p>
       </section>
       <section class="grid-two">
         <article class="panel">
           <div class="panel-head"><div><p class="eyebrow">PREFERENCES</p><h2>Trading configuration</h2></div><span class="tag">Saved to Supabase</span></div>
           <form id="settings-form" class="settings-form">
-            <label>Preferred operating mode<select id="mode"><option value="manual">Manual</option><option value="approval" selected>Approval required</option><option value="automatic">Automatic (demo only)</option></select></label>
+            <label>Preferred operating mode<select id="mode"><option value="manual">Manual</option><option value="approval" selected>Approval required</option></select></label>
             <label>Configured demo allocation<input id="starting-balance" type="number" min="1" max="1000000" step="0.01" value="10" required></label>
             <label>Allocation currency<select id="starting-currency"><option value="USD" selected>USD — US Dollar</option><option value="NGN">NGN — Nigerian Naira</option><option value="EUR">EUR — Euro</option><option value="GBP">GBP — Pound Sterling</option></select></label>
             <label>Risk per trade (%)<input id="risk" type="number" min="0.05" max="5" step="0.05" value="1" required><small>Allowed range: 0.05%–5% per trade.</small></label>
@@ -78,7 +78,7 @@
       </section>
       <section class="panel market-panel">
         <div class="panel-head"><div><p class="eyebrow">LIVE MARKET FEED</p><h2>MT5 Market Watch</h2></div><span id="market-feed-status" class="tag">Awaiting quotes</span></div>
-        <p class="muted">Read-only quotes and broker contract rules. Quotes update from the MT5 terminal; stale data is not eligible for analysis.</p>
+        <p class="muted">Quotes and broker contract rules update from MT5. Stale data is not eligible for analysis or demo order approval.</p>
         <div class="table-wrap"><table class="market-table"><thead><tr><th>Symbol</th><th>Bid</th><th>Ask</th><th>Spread</th><th>Min lot</th><th>Lot step</th><th>Trade mode</th></tr></thead><tbody id="market-rows"><tr><td colspan="7">No market snapshots received yet.</td></tr></tbody></table></div>
       </section>
       <section class="panel market-panel"><div class="panel-head"><div><p class="eyebrow">PAIR SUITABILITY</p><h2>Pairs to monitor</h2></div><span id="pair-recommendation-status" class="tag">Waiting for quotes</span></div><p class="muted">Ranks only supported FX symbols using quote freshness, full broker trade mode and spread of 2.0 pips or less. This is a watchlist filter, not a buy/sell signal.</p><div class="table-wrap"><table class="market-table"><thead><tr><th>Pair</th><th>Spread</th><th>Quote age</th><th>Assessment</th></tr></thead><tbody id="pair-recommendation-rows"><tr><td colspan="4">Waiting for fresh MT5 FX quotes.</td></tr></tbody></table></div><div class="panel-head"><div><p class="eyebrow">HISTORICAL DATA</p><h2>M5 candle collection</h2></div><span id="candle-coverage-status" class="tag">Waiting for MT5 candles</span></div><div class="table-wrap"><table class="market-table"><thead><tr><th>Pair</th><th>Candles</th><th>Oldest</th><th>Latest</th></tr></thead><tbody id="candle-coverage-rows"><tr><td colspan="4">No historical candles yet.</td></tr></tbody></table></div><div class="notice"><strong>Strategy testing:</strong> EURUSD needs at least 600 M5 candles to begin (500 training + one 100-candle out-of-sample fold). Each additional 100 candles adds another distinct out-of-sample fold; up to the latest 5,000 candles are evaluated. and your confirmed research cost assumptions before it can enter testing. No strategy is ranked from incomplete data.</div></section>
