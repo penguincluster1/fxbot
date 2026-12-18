@@ -88,7 +88,7 @@ async function loadSettings(userId) {
     if (insertError && insertError.code !== "23505") throw insertError;
     return loadSettings(userId);
   }
-  $("mode").value = data.mode;
+  $("mode").value = data.mode === "manual" ? "manual" : "approval";
   $("risk").value = Number(data.risk_per_trade_pct);
   $("daily-loss").value = Number(data.daily_loss_limit_pct);
   $("max-positions").value = data.max_open_positions;
@@ -644,7 +644,7 @@ $("settings-form").addEventListener("submit", async (event) => {
     daily_loss_auto: $("daily-loss-auto").checked,
     max_open_positions_auto: $("max-positions-auto").checked,
     starting_balance_amount: allocation, starting_balance_currency: currency,
-    auto_trading_enabled: mode === "automatic", live_trading_enabled: false,
+    auto_trading_enabled: false, live_trading_enabled: false,
     environment: "demo", updated_at: new Date().toISOString()
   });
   $("save-settings").disabled = false;
