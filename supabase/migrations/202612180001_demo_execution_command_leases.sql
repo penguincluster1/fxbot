@@ -29,6 +29,7 @@ declare
   v_entry numeric;
   v_loss_per_lot numeric;
   v_risk_amount numeric;
+  v_risk_budget numeric;
   v_margin numeric;
 begin
   if p_user_id is null or p_account_login !~ '^[0-9]{4,20}$' then return null; end if;
@@ -60,10 +61,18 @@ begin
   select o.* into v_order
   from public.trade_orders o
   join public.trade_signals s on s.id=o.signal_id and s.user_id=o.user_id
+  join public.strategy_evaluations e on e.user_id=o.user_id and e.symbol=o.symbol
+    and e.timeframe=s.timeframe and e.strategy_key=s.strategy_key
   join public.market_symbol_snapshots ms on ms.user_id=o.user_id and ms.symbol=o.symbol
   where o.user_id=p_user_id and o.status='queued' and o.order_type='market'
     and o.symbol='EURUSD' and s.status='approved'
     and (s.expires_at is null or s.expires_at>now())
+    and e.status='complete' and e.sample_trades>=30
+    and e.metrics->>'status'='eligible_for_demo_forward_test'
+    and e.tested_to>now()-interval '24 hours'
+    and coalesce((e.metrics->'out_of_sample'->'metrics'->>'net_profit')::numeric,0)>0
+    and coalesce((e.metrics->'out_of_sample'->'metrics'->>'profit_factor')::numeric,0)>1
+    and coalesce((e.metrics->'out_of_sample'->'metrics'->>'max_drawdown_pct')::numeric,100)<20
     and s.risk_pct>0 and s.risk_pct<=v_risk_pct
     and ms.captured_at>now()-interval '5 seconds' and ms.trade_mode=4
     and ms.spread_points<=20 and ms.tick_size>0 and ms.tick_value>0
@@ -80,9 +89,10 @@ begin
   if v_order.side='buy' and not(v_order.stop_loss<v_entry and v_order.take_profit>v_entry) then return null; end if;
   if v_order.side='sell' and not(v_order.take_profit<v_entry and v_order.stop_loss>v_entry) then return null; end if;
   v_loss_per_lot:=abs(v_entry-v_order.stop_loss)/v_quote.tick_size*v_quote.tick_value;
+  v_risk_budget:=v_allocation*v_risk_pct/100;
   v_risk_amount:=v_loss_per_lot*v_order.volume;
   v_margin:=v_quote.margin_required*v_order.volume;
-  if v_risk_amount>v_allocation*v_risk_pct/100 or v_margin>v_allocation then return null; end if;
+  if v_risk_amount>v_risk_budget or v_margin>v_allocation then return null; end if;
 
   v_token:=gen_random_uuid();
   update public.trade_orders set status='claimed',claim_token=v_token,
@@ -93,8 +103,9 @@ begin
     'claim_token',v_token,'account_login',p_account_login,'server','FBS-Demo',
     'symbol',v_order.symbol,'side',v_order.side,'order_type',v_order.order_type,
     'volume',v_order.volume,'stop_loss',v_order.stop_loss,'take_profit',v_order.take_profit,
-    'reference_price',v_entry,'risk_amount',v_risk_amount,'risk_currency','USD',
-    'expires_at',now()+interval '20 seconds');
+    'reference_price',v_entry,'risk_amount',v_risk_amount,'risk_budget',v_risk_budget,
+    'margin_budget',v_allocation,'risk_currency','USD',
+    'expires_at_epoch',extract(epoch from now()+interval '20 seconds'));
 end; $$;
 
 create or replace function public.report_fxbot_demo_order(
