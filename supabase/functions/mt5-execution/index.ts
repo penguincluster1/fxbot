@@ -108,9 +108,10 @@ async function produceDemoOrder(userId:string,login:string){
   const s=settingsRows[0],b=brokerRows[0];
   if(!s||!b||s.mode!=="automatic"||s.environment!=="demo"||s.auto_trading_enabled!==true||s.live_trading_enabled!==false)
     return {queued:false,reason:"automatic_mode_not_armed"};
+  const heartbeatAt=Date.parse(b?.last_heartbeat_at??"");
   if(b.environment!=="demo"||b.broker_server!=="FBS-Demo"||String(b.account_login)!==login||
     b.account_currency!=="USD"||!b.terminal_connected||b.connection_status!=="connected"||
-    Date.now()-Date.parse(b.last_heartbeat_at)>45000||Number(b.account_equity)<=0)
+    !Number.isFinite(heartbeatAt)||Date.now()-heartbeatAt>45000||Number(b.account_equity)<=0)
     return {queued:false,reason:"verified_fbs_demo_account_required"};
   const allocation=Math.min(Number(s.starting_balance_amount),Number(b.account_equity));
   const riskPct=Number(s.risk_per_trade_pct),riskBudget=allocation*riskPct/100;
@@ -130,22 +131,27 @@ async function produceDemoOrder(userId:string,login:string){
   if(Math.max(0,baseline-Number(b.account_equity))>=allocation*Number(s.daily_loss_limit_pct)/100)
     return {queued:false,reason:"daily_loss_limit_reached"};
   const q=quotes[0];
-  if(!q||Date.now()-Date.parse(q.captured_at)>5000||Number(q.trade_mode)!==4||
+  const quoteAt=Date.parse(q?.captured_at??"");
+  if(!q||!Number.isFinite(quoteAt)||Date.now()-quoteAt>5000||Number(q.trade_mode)!==4||
     Number(q.spread_points)>20||!(Number(q.ask)>=Number(q.bid))||
     !(Number(q.tick_size)>0&&Number(q.tick_value)>0&&Number(q.volume_step)>0&&Number(q.volume_min)>0&&Number(q.volume_max)>=Number(q.volume_min))||
     !(Number(q.margin_required)>0))return {queued:false,reason:"fresh_tradeable_quote_required"};
   const chronological=bars.reverse().filter((x:any)=>Date.parse(x.candle_open)+300000<=Date.now());
   if(chronological.length<36)return {queued:false,reason:"insufficient_completed_m5_candles"};
   const latestBar=chronological[chronological.length-1];
-  if(Date.now()-Date.parse(latestBar.candle_open)>10*60*1000)return {queued:false,reason:"latest_m5_candle_stale"};
+  const latestCandleAt=Date.parse(latestBar.candle_open);
+  if(!Number.isFinite(latestCandleAt)||Date.now()-latestCandleAt>10*60*1000)return {queued:false,reason:"latest_m5_candle_stale"};
   const latestEval=new Map<string,any>();
   for(const e of evaluations)if(!latestEval.has(e.strategy_key))latestEval.set(e.strategy_key,e);
   const candidates=["ema_8_21_atr","rsi_14_reentry","sma_10_30_atr"];
   for(const key of candidates){
     const e=latestEval.get(key),metrics=e?.metrics||{},oos=metrics?.out_of_sample?.metrics||{};
+    const testedAt=Date.parse(e?.tested_to??"");
+    const netProfit=Number(oos.net_profit),profitFactor=Number(oos.profit_factor),drawdown=Number(oos.max_drawdown_pct);
     if(!e||e.status!=="complete"||Number(e.sample_trades)<30||metrics.status!=="eligible_for_demo_forward_test"||
-      Date.now()-Date.parse(e.tested_to)>24*60*60*1000||Number(oos.net_profit)<=0||
-      Number(oos.profit_factor)<=1||Number(oos.max_drawdown_pct)>=20)continue;
+      !Number.isFinite(testedAt)||testedAt>Date.now()+300000||Date.now()-testedAt>24*60*60*1000||
+      !Number.isFinite(netProfit)||netProfit<=0||!Number.isFinite(profitFactor)||profitFactor<=1||
+      !Number.isFinite(drawdown)||drawdown>=20)continue;
     const signal=detectSignal(key,chronological,Number(q.point_size));
     if(!signal)continue;
     const entry=signal.side==="buy"?Number(q.ask):Number(q.bid);
