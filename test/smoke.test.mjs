@@ -62,6 +62,16 @@ test("MT5 demo executor and local command relay are restricted to the verified F
   assert.match(ea, /ReportExecution\(order_id,claim_token,"submitted"/);
   assert.match(ea, /EURUSD/);
   assert.match(migration, /'submitted','filled'/);
+  const executor = await readFile(new URL("../supabase/functions/mt5-execution/index.ts", import.meta.url), "utf8");
+  assert.match(executor, /produceDemoOrder/);
+  assert.match(executor, /auto_trading_enabled!==true/);
+  assert.match(executor, /live_trading_enabled!==false/);
+  assert.match(executor, /eligible_for_demo_forward_test/);
+  assert.match(executor, /sample_trades\)<30/);
+  assert.match(executor, /riskBudget/);
+  assert.match(executor, /no_eligible_strategy_signal/);
+  assert.match(migration, /bc\.broker_server='FBS-Demo'/);
+  assert.match(migration, /e\.sample_trades>=30/);
 });
 
 test("risk engine never enables order execution", async () => {
