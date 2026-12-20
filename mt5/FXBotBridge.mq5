@@ -1,5 +1,5 @@
 #property strict
-#property version   "0.108"
+#property version   "0.109"
 #property description "FXBot FBS-Demo bridge. Executes only server-issued, risk-checked demo commands; live trading is forbidden."
 #include <Trade/Trade.mqh>
 
@@ -29,6 +29,23 @@ bool IsExpectedDemo()
 {
    return AccountInfoInteger(ACCOUNT_TRADE_MODE)==ACCOUNT_TRADE_MODE_DEMO &&
           AccountInfoString(ACCOUNT_SERVER)=="FBS-Demo";
+}
+
+bool GetBrokerUtcOffsetSeconds(int &offset_seconds)
+{
+   // TimeCurrent() may freeze at the last Friday quote while GMT advances.
+   // TimeTradeServer() is the terminal's continuously estimated server clock.
+   datetime server_now=TimeTradeServer();
+   datetime utc_now=TimeGMT();
+   if(server_now<=0 || utc_now<=0) return false;
+   long difference=(long)server_now-(long)utc_now;
+   if(difference < -14*60*60 || difference > 14*60*60)
+   {
+      PrintFormat("FXBot broker UTC offset rejected: %I64d seconds; check terminal clock/server time",difference);
+      return false;
+   }
+   offset_seconds=(int)difference;
+   return true;
 }
 
 int OnInit()
@@ -135,7 +152,12 @@ bool IsSupportedFxSymbol(const string symbol)
 void SendCandleBatch()
 {
    if(!IsExpectedDemo() || !TerminalInfoInteger(TERMINAL_CONNECTED)) return;
-   int server_offset=(int)(TimeCurrent()-TimeGMT());
+   int server_offset=0;
+   if(!GetBrokerUtcOffsetSeconds(server_offset))
+   {
+      Print("FXBot candle backfill paused: broker UTC offset unavailable or invalid.");
+      return;
+   }
 
    // Backfill EURUSD completed M5 history in API-safe batches of at most 24 bars.
    // CopyRates uses shift 1 to exclude the still-forming candle. The cursor
@@ -245,7 +267,9 @@ void SendDealBatch()
       double volume=HistoryDealGetDouble(ticket,DEAL_VOLUME);
       double price=HistoryDealGetDouble(ticket,DEAL_PRICE);
       long deal_time=HistoryDealGetInteger(ticket,DEAL_TIME);
-      long deal_time_utc=deal_time-(long)(TimeCurrent()-TimeGMT());
+      int deal_offset=0;
+      if(!GetBrokerUtcOffsetSeconds(deal_offset)) return;
+      long deal_time_utc=deal_time-(long)deal_offset;
       if(volume<=0 || price<=0 || deal_time_utc<=0) continue;
       if(added>0) items+=",";
       items+=StringFormat(
@@ -313,7 +337,12 @@ void SendMarketBatch()
    g_market_valid=added;
    PrintFormat("FXBot market batch prepared: selected=%d valid=%d",total,added);
    if(added==0) return;
-   int server_utc_offset_seconds=(int)(TimeCurrent()-TimeGMT());
+   int server_utc_offset_seconds=0;
+   if(!GetBrokerUtcOffsetSeconds(server_utc_offset_seconds))
+   {
+      Print("FXBot market batch paused: broker UTC offset unavailable or invalid.");
+      return;
+   }
    string payload=StringFormat(
       "{\"type\":\"market_batch\",\"login\":%I64d,\"server\":\"FBS-Demo\",\"is_demo\":true,\"server_matches\":true,\"broker_utc_offset_seconds\":%d,\"symbols\":[%s]}",
       AccountInfoInteger(ACCOUNT_LOGIN),server_utc_offset_seconds,items);
