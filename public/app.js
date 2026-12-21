@@ -472,7 +472,7 @@ async function loadCandleCoverage(userId) {
     .select("symbol,candle_open")
     .eq("user_id", userId)
     .eq("timeframe", "M5")
-    .order("candle_open", { ascending: true })
+    .order("candle_open", { ascending: false })
     .limit(1000);
   body.replaceChildren();
   if (error) {
@@ -494,7 +494,7 @@ async function loadCandleCoverage(userId) {
   }
   for (const [symbol, times] of [...grouped.entries()].sort((a,b)=>a[0].localeCompare(b[0]))) {
     const tr=document.createElement("tr");
-    const values=[symbol,String(times.length),new Date(times[0]).toLocaleString(),new Date(times[times.length-1]).toLocaleString()];
+    const values=[symbol,String(times.length),new Date(times[times.length-1]).toLocaleString(),new Date(times[0]).toLocaleString()];
     for(const value of values){const td=document.createElement("td");td.textContent=value;tr.append(td);}
     body.append(tr);
   }
@@ -512,13 +512,15 @@ function renderPairRecommendations(snapshots) {
     const point = Number(item.point_size), spread = Number(item.spread_points);
     const digits = Number(item.digits);
     const captured = Date.parse(item.captured_at || "");
-    const age = (Date.now() - captured) / 1000;
+    const rawAge = (Date.now() - captured) / 1000;
+    const age = Math.max(0, rawAge);
     const pipSize = point * ([3,5].includes(digits) ? 10 : 1);
     const spreadPips = point > 0 && pipSize > 0 ? point * spread / pipSize : NaN;
     if (!supported.has(symbol)) reasons.push("Not in supported FX watchlist");
     if (!(bid > 0 && ask >= bid)) reasons.push("Invalid quote");
     if (!(point > 0 && spread >= 0 && Number.isFinite(spreadPips))) reasons.push("Invalid spread metadata");
-    if (!Number.isFinite(age) || age > 30) reasons.push("Quote stale");
+    if (!Number.isFinite(rawAge) || rawAge < -5) reasons.push("Quote timestamp in future");
+    else if (age > 30) reasons.push("Quote stale");
     if (spreadPips > 2) reasons.push("Spread above 2.0 pips");
     if (Number(item.trade_mode) !== 4) reasons.push("Not full trade mode");
     return {symbol, spreadPips, age, reasons};
