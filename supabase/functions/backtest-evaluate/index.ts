@@ -193,7 +193,13 @@ Deno.serve(async(req:Request)=>{
     const allocation=num(setting.starting_balance_amount??10,"allocation",Number.MIN_VALUE);
     const risk={capital:allocation,risk_pct:num(setting.risk_per_trade_pct??1,"risk_pct",Number.MIN_VALUE),
       max_drawdown_pct:num(setting.daily_loss_limit_pct??4,"max_drawdown",Number.MIN_VALUE)};
-    const candleRows=await rest("market_candles?user_id=eq."+user.id+"&symbol=eq."+symbol+"&timeframe=eq.M5&select=candle_open,open,high,low,close,tick_volume,spread_points&order=candle_open.desc&limit=5000",service);
+    const candleRows:any[]=[];
+    // PostgREST may cap each response at 1,000 rows; page explicitly to obtain the full 5,000-bar test window.
+    for(let offset=0;offset<5000;offset+=1000){
+      const page=await rest("market_candles?user_id=eq."+user.id+"&symbol=eq."+symbol+"&timeframe=eq.M5&select=candle_open,open,high,low,close,tick_volume,spread_points&order=candle_open.desc&limit=1000&offset="+offset,service);
+      candleRows.push(...page);
+      if(page.length<1000)break;
+    }
     if(candleRows.length<MIN_HISTORY)return json({error:"insufficient_history",symbol,candles:candleRows.length,required:MIN_HISTORY},409);
     candleRows.reverse(); // Query newest-first so the rolling 5,000-candle window advances as new data arrives.
     const bars=candleRows.map((b:any)=>({...b,open:num(b.open,"open",Number.MIN_VALUE),high:num(b.high,"high",Number.MIN_VALUE),
