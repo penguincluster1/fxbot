@@ -1,5 +1,5 @@
 #property strict
-#property version   "0.109"
+#property version   "0.110"
 #property description "FXBot FBS-Demo bridge. Executes only server-issued, risk-checked demo commands; live trading is forbidden."
 #include <Trade/Trade.mqh>
 
