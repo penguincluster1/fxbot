@@ -294,6 +294,12 @@ void SendMarketBatch()
    int total=SymbolsTotal(true);
    g_market_selected=total; g_market_valid=0; g_market_result=0; g_market_error=0; g_market_bytes=0; g_market_diag_time=TimeGMT();
    int count=MathMin(total,MathMax(1,MathMin(MaxSymbolsPerBatch,12)));
+   int server_utc_offset_seconds=0;
+   if(!GetBrokerUtcOffsetSeconds(server_utc_offset_seconds))
+   {
+      Print("FXBot market batch paused: broker UTC offset unavailable or invalid.");
+      return;
+   }
    string items="";
    int added=0;
    for(int i=0;i<total && added<count;i++)
@@ -328,7 +334,7 @@ void SendMarketBatch()
       if(added>0) items+=",";
       items+=StringFormat(
          "{\"symbol\":\"%s\",\"bid\":%.10f,\"ask\":%.10f,\"quote_time\":%I64d,\"point_size\":%.10f,\"digits\":%d,\"spread_points\":%.2f,\"tick_size\":%.10f,\"tick_value\":%.10f,\"tick_value_profit\":%.10f,\"tick_value_loss\":%.10f,\"contract_size\":%.4f,\"swap_long\":%.8f,\"swap_short\":%.8f,\"swap_mode\":%d,\"swap_rollover_3days\":%d,\"swap_sunday\":%.2f,\"swap_monday\":%.2f,\"swap_tuesday\":%.2f,\"swap_wednesday\":%.2f,\"swap_thursday\":%.2f,\"swap_friday\":%.2f,\"swap_saturday\":%.2f,\"volume_min\":%.4f,\"volume_max\":%.4f,\"volume_step\":%.4f,\"stops_level_points\":%d,\"trade_mode\":%d,\"margin_required\":%.4f}",
-         JsonEscape(symbol),tick.bid,tick.ask,(long)tick.time,point,
+         JsonEscape(symbol),tick.bid,tick.ask,(long)tick.time-server_utc_offset_seconds,point,
          (int)SymbolInfoInteger(symbol,SYMBOL_DIGITS),(tick.ask-tick.bid)/point,
          tick_size,tick_value,tick_value_profit,tick_value_loss,contract,swap_long,swap_short,(int)swap_mode,(int)swap_rollover_3days,swap_sunday,swap_monday,swap_tuesday,swap_wednesday,swap_thursday,swap_friday,swap_saturday,vol_min,vol_max,vol_step,
          (int)SymbolInfoInteger(symbol,SYMBOL_TRADE_STOPS_LEVEL),(int)trade_mode,margin);
@@ -337,12 +343,6 @@ void SendMarketBatch()
    g_market_valid=added;
    PrintFormat("FXBot market batch prepared: selected=%d valid=%d",total,added);
    if(added==0) return;
-   int server_utc_offset_seconds=0;
-   if(!GetBrokerUtcOffsetSeconds(server_utc_offset_seconds))
-   {
-      Print("FXBot market batch paused: broker UTC offset unavailable or invalid.");
-      return;
-   }
    string payload=StringFormat(
       "{\"type\":\"market_batch\",\"login\":%I64d,\"server\":\"FBS-Demo\",\"is_demo\":true,\"server_matches\":true,\"broker_utc_offset_seconds\":%d,\"symbols\":[%s]}",
       AccountInfoInteger(ACCOUNT_LOGIN),server_utc_offset_seconds,items);
