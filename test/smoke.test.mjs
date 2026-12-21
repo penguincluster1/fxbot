@@ -164,7 +164,9 @@ test("offline backtest runner is authenticated, cost-gated and never executes or
   assert.match(runner, /foldCount=Math\.floor\(\(bars\.length-MIN_TRAIN\)\/MIN_TEST\)/);
   assert.match(runner, /MIN_HISTORY = MIN_TRAIN \+ MIN_TEST/);
   assert.match(runner, /trades:oos\.trades/);
-  assert.match(runner, /order=candle_open\.desc&limit=5000/);
+  assert.match(runner, /order=candle_open\.desc&limit=1000&offset=/);
+  assert.match(runner, /for\(let offset=0;offset<5000;offset\+=1000\)/);
+  assert.match(runner, /if\(page\.length<1000\)break/);
   assert.match(runner, /candleRows\.reverse\(\)/);
   assert.match(runner, /minimum_trades_oos_total:MIN_TRADES/);
   assert.match(runner, /out_of_sample:\{candles:MIN_TEST\*foldCount,metrics:oos\}/);
