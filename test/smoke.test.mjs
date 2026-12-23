@@ -181,6 +181,12 @@ test("offline backtest runner is authenticated, cost-gated and never executes or
   assert.match(runner, /minimum_trades_oos_total:MIN_TRADES/);
   assert.match(runner, /signals_detected:signalsDetected/);
   assert.match(runner, /skipped_minimum_lot:minimumLotSkips/);
+  assert.match(runner, /ema_rsi_pullback_atr/);
+  assert.match(runner, /fast=ema/);
+  assert.match(runner, /slow=ema/);
+  assert.match(runner, /prev<40&&now>=40/);
+  assert.match(runner, /prev>60&&now<=60/);
+
   assert.match(runner, /diagnostics,walk_forward_method/);
   assert.match(app, /Signal diagnostics:/);
   assert.match(app, /skipped because the minimum lot exceeded the risk budget/);
