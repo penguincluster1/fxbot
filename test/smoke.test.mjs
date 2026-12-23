@@ -2,6 +2,16 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 
+test("dashboard explains minimum-lot affordability without relaxing risk controls", async () => {
+  const html = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
+  const app = await readFile(new URL("../public/app.js", import.meta.url), "utf8");
+  assert.match(html, /minimum-lot-affordability/);
+  assert.match(app, /renderMinimumLotAffordability/);
+  assert.match(app, /spread_points,volume_min/);
+  assert.match(app, /estimated allocation needed at this risk setting/);
+  assert.match(app, /The bot will skip oversized minimum lots/);
+});
+
 test("dashboard is demo-only, supports Supabase auth and currency-neutral allocation", async () => {
   const html = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
   const app = await readFile(new URL("../public/app.js", import.meta.url), "utf8");
