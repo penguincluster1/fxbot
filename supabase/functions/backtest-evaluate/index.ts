@@ -73,12 +73,13 @@ function signalFor(name:string,bars:any[],point:number):any|null {
   return null;
 }
 function runSegment(bars:any[],warmup:any[],name:string,cost:any,risk:any) {
-  const trades:any[]=[]; let equity=risk.capital, i=0;
+  const trades:any[]=[]; let equity=risk.capital, i=0, signalsDetected=0, minimumLotSkips=0, lastRiskBudget=0, lastMinimumLotRisk=0;
   const point=cost.point_size, tick=cost.tick_size, slip=cost.slippage_points_per_side*point;
   while(i<bars.length-1) {
     const history=warmup.concat(bars.slice(0,i+1));
     const sig=signalFor(name,history,point);
     if(!sig){i++;continue;}
+    signalsDetected++;
     const e=bars[i+1], spr=e.spread_points*point;
     const entry=sig.side==="buy"?e.open+spr+slip:e.open-slip;
     const stopDist=sig.sl*point, targetDist=sig.tp*point;
@@ -90,7 +91,8 @@ function runSegment(bars:any[],warmup:any[],name:string,cost:any,risk:any) {
       cost.commission_per_lot_round_turn;
     let volume=Math.floor((budget/perLot+1e-12)/cost.volume_step)*cost.volume_step;
     volume=Math.min(volume,cost.volume_max);
-    if(!Number.isFinite(volume)||volume+1e-12<cost.volume_min){i++;continue;}
+    lastRiskBudget=budget; lastMinimumLotRisk=perLot*cost.volume_min;
+    if(!Number.isFinite(volume)||volume+1e-12<cost.volume_min){minimumLotSkips++;i++;continue;}
     let exit=bars.length-1, exitPrice=0, reason="end_of_test";
     for(let j=i+1;j<bars.length;j++){
       const b=bars[j], sp=b.spread_points*point, askHigh=b.high+sp, askLow=b.low+sp;
@@ -112,7 +114,7 @@ function runSegment(bars:any[],warmup:any[],name:string,cost:any,risk:any) {
     trades.push({side:sig.side,entry_time:e.candle_open,exit_time:bars[exit].candle_open,entry_price:entry,exit_price:exitPrice,volume,exit_reason:reason,gross_pnl:gross,commission,swap,net_pnl:net});
     equity+=net;i=exit+1;
   }
-  return summarizeTrades(trades,risk.capital);
+  return {...summarizeTrades(trades,risk.capital),diagnostics:{signals_detected:signalsDetected,skipped_minimum_lot:minimumLotSkips,last_risk_budget_usd:lastRiskBudget,last_minimum_lot_risk_usd:lastMinimumLotRisk}};
 }
 function summarizeTrades(trades:any[],capital:number) {
   let peak=capital,dd=0,gp=0,gl=0,eq=capital;
@@ -139,11 +141,12 @@ function evaluate(bars:any[],name:string,cost:any,risk:any) {
       out_of_sample:{from:test[0].candle_open,to:test[test.length-1].candle_open,candles:test.length,metrics:{...oos,trades:undefined},trades:oos.trades}});
   }
   const oos=summarizeTrades(allOos,risk.capital);
+  const diagnostics=folds.reduce((sum,f)=>({signals_detected:sum.signals_detected+f.out_of_sample.metrics.diagnostics.signals_detected,skipped_minimum_lot:sum.skipped_minimum_lot+f.out_of_sample.metrics.diagnostics.skipped_minimum_lot}),{signals_detected:0,skipped_minimum_lot:0});
   const enough=oos.trade_count>=MIN_TRADES;
   const pfPass=oos.profit_factor===null?oos.gross_profit>0:oos.profit_factor>1;
   const pass=enough&&oos.net_profit>0&&pfPass&&oos.max_drawdown_pct<=risk.max_drawdown_pct;
   return {status:!enough?"insufficient_trade_sample":pass?"eligible_for_demo_forward_test":"not_validated",
-    execution_enabled:false,strategy_ranked:false,walk_forward_method:`${foldCount} non-overlapping 100-candle OOS folds across the latest available history; each fold uses the immediately preceding 500 candles for training`,
+    execution_enabled:false,strategy_ranked:false,diagnostics,walk_forward_method:`${foldCount} non-overlapping 100-candle OOS folds across the latest available history; each fold uses the immediately preceding 500 candles for training`,
     validation_rules:{folds:foldCount,minimum_train_candles:MIN_TRAIN,minimum_oos_candles_per_fold:MIN_TEST,
       minimum_trades_oos_total:MIN_TRADES,
       oos_net_profit_positive:true,oos_profit_factor_above:1,oos_drawdown_limit_pct:risk.max_drawdown_pct},
