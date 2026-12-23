@@ -179,6 +179,9 @@ test("offline backtest runner is authenticated, cost-gated and never executes or
   assert.match(runner, /if\(page\.length<1000\)break/);
   assert.match(runner, /candleRows\.reverse\(\)/);
   assert.match(runner, /minimum_trades_oos_total:MIN_TRADES/);
+  assert.match(runner, /signals_detected:signalsDetected/);
+  assert.match(runner, /skipped_minimum_lot:minimumLotSkips/);
+  assert.match(runner, /diagnostics,walk_forward_method/);
   assert.match(runner, /out_of_sample:\{candles:MIN_TEST\*foldCount,metrics:oos\}/);
   assert.doesNotMatch(runner, /WALK_FORWARD_FOLDS/);
   assert.match(runner, /entry_price:entry,exit_price:exitPrice/);
