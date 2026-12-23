@@ -27,6 +27,10 @@ function signal(key:string,bars:any[],point:number):any|null{
  if(key==="rsi_14_reentry"&&c.length>=17){const now=rsi(c),prev=rsi(c.slice(0,-1));
   if(now!==null&&prev!==null&&prev<30&&now>=30)return {side:"buy",stop_points:a*1.25,target_points:a*1.5};
   if(now!==null&&prev!==null&&prev>70&&now<=70)return {side:"sell",stop_points:a*1.25,target_points:a*1.5};}
+ // Trend-aligned pullback: EMA20/50 establish direction; RSI re-entry confirms momentum.
+ if(key==="ema_rsi_pullback_atr"&&c.length>=65){const fast=ema(c,20)!,slow=ema(c,50)!,prevFast=ema(c.slice(0,-1),20)!,prevSlow=ema(c.slice(0,-1),50)!,now=rsi(c),prev=rsi(c.slice(0,-1)),close=c[c.length-1];
+  if(now!==null&&prev!==null&&fast>slow&&prevFast>=prevSlow&&close>slow&&prev<40&&now>=40)return {side:"buy",stop_points:a,target_points:a*1.5};
+  if(now!==null&&prev!==null&&fast<slow&&prevFast<=prevSlow&&close<slow&&prev>60&&now<=60)return {side:"sell",stop_points:a,target_points:a*1.5};}
  return null;
 }
 async function rest(path:string,service:string,label:string){const base=Deno.env.get("SUPABASE_URL")!;const r=await fetch(base+"/rest/v1/"+path,{headers:{apikey:service,Authorization:"Bearer "+service}});const t=await r.text();if(!r.ok){console.error("strategy_review_db_error",label,r.status,t.slice(0,1200));throw new Error("database_"+label+"_http_"+r.status+": "+t.slice(0,500));}try{return t?JSON.parse(t):[];}catch{throw new Error("database_"+label+"_invalid_json");}}
@@ -46,7 +50,7 @@ Deno.serve(async(req:Request)=>{
   ]);
   const latest=new Map<string,any>();for(const s of snapshots){const k=String(s.symbol||"").toUpperCase();if(SYMBOLS.includes(k)&&!latest.has(k))latest.set(k,s);}
   const grouped=new Map<string,any[]>();for(const b of candles){const k=String(b.symbol||"").toUpperCase();if(!SYMBOLS.includes(k))continue;if(!grouped.has(k))grouped.set(k,[]);const a=grouped.get(k)!;if(a.length<120)a.push(b);}
-  const strategies=["sma_10_30_atr","ema_8_21_atr","rsi_14_reentry"],results:any[]=[];
+  const strategies=["sma_10_30_atr","ema_8_21_atr","rsi_14_reentry","ema_rsi_pullback_atr"],results:any[]=[];
   for(const symbol of SYMBOLS){
    const s=latest.get(symbol),history=(grouped.get(symbol)||[]).reverse();
    const captured=s?Date.parse(s.captured_at):NaN,age=Number.isFinite(captured)?Math.max(0,(Date.now()-captured)/1000):null;
