@@ -13,6 +13,7 @@ let telemetryTimer = null;
 let marketTimer = null;
 let candleTimer = null;
 let backtestProfiles = new Map();
+let affordabilityContext = null;
 
 function message(node, text, kind = "") {
   node.textContent = text;
@@ -58,6 +59,7 @@ function updateAllocationDisplay() {
   $("demo-target").textContent = money(amount, currency);
   $("guard-allocation").textContent = money(amount, currency);
   $("risk-budget").textContent = `${risk}% / ${money(amount * risk / 100, currency)}`;
+  renderMinimumLotAffordability();
   if ($("guard-daily-loss")) $("guard-daily-loss").textContent = `${$("daily-loss").value || "—"}%`;
   if ($("guard-max-positions")) $("guard-max-positions").textContent = $("max-positions").value || "—";
 }
@@ -231,6 +233,23 @@ async function loadBacktestCostEditor(userId) {
   $("backtest-swap-long").value = profile?.swap_long_per_lot_per_24h ?? swapToAccountCurrency(swapSpec.swap_long);
   $("backtest-swap-short").value = profile?.swap_short_per_lot_per_24h ?? swapToAccountCurrency(swapSpec.swap_short);
   $("backtest-costs-confirmed").checked = profile?.costs_confirmed === true;
+  affordabilityContext = { snapshot, profile, currency: broker?.account_currency || "USD", atrPoints: null };
+  renderMinimumLotAffordability();
+  if (snapshot) {
+    const { data: recentBars } = await supabase.from("market_candles")
+      .select("high,low,close").eq("user_id", userId).eq("symbol", symbol).eq("timeframe", "M5")
+      .order("candle_open", { ascending: false }).limit(20);
+    if (recentBars?.length >= 15) {
+      const bars = recentBars.slice().reverse();
+      const ranges = bars.slice(-14).map((bar, i) => {
+        const previousClose = Number(bars[bars.length - 15 + i].close);
+        return Math.max(Number(bar.high)-Number(bar.low), Math.abs(Number(bar.high)-previousClose), Math.abs(Number(bar.low)-previousClose));
+      });
+      const point = Number(snapshot.point_size);
+      affordabilityContext.atrPoints = ranges.reduce((sum, value) => sum + value, 0) / ranges.length / point;
+      renderMinimumLotAffordability();
+    }
+  }
   $("save-backtest-costs").disabled = !snapshot || !broker?.account_currency;
   if (!snapshot) {
     message($("backtest-cost-message"), "Waiting for the selected pair's MT5 contract specification.", "error");
@@ -241,6 +260,40 @@ async function loadBacktestCostEditor(userId) {
       ? "Saved cost profile loaded. Recheck values if FBS contract terms change."
       : "Contract fields loaded. Complete and confirm the missing cost assumptions.");
   }
+}
+
+
+function renderMinimumLotAffordability() {
+  const node = $("minimum-lot-affordability");
+  if (!node) return;
+  const ctx = affordabilityContext;
+  if (!ctx?.snapshot || !ctx?.profile || !(ctx.atrPoints > 0)) {
+    node.textContent = "Waiting for recent EURUSD candles and confirmed contract costs.";
+    return;
+  }
+  const s = ctx.snapshot, p = ctx.profile;
+  const point = Number(s.point_size), tick = Number(s.tick_size), tickValue = Number(s.tick_value);
+  const minLot = Number(s.volume_min), step = Number(s.volume_step);
+  const spread = Number(s.spread_points || 0), slip = Number(p.slippage_points_per_side || 0);
+  const commission = Number(p.commission_per_lot_round_turn || 0);
+  const riskPct = Number($("risk").value), allocation = Number($("starting-balance").value);
+  if (![point,tick,tickValue,minLot,step,riskPct,allocation].every(Number.isFinite) || point<=0 || tick<=0 || tickValue<=0 || minLot<=0) {
+    node.textContent = "Contract data is incomplete; affordability cannot be estimated safely.";
+    return;
+  }
+  const stopPoints = ctx.atrPoints * 1.5;
+  const stopRiskPerLot = stopPoints * point / tick * tickValue;
+  const estimatedCostPerLot = (spread + 2*slip) * point / tick * tickValue + commission;
+  const minimumLotRisk = (stopRiskPerLot + estimatedCostPerLot) * minLot;
+  const budget = allocation * riskPct / 100;
+  const requiredAllocation = minimumLotRisk / (riskPct / 100);
+  const affordable = minimumLotRisk <= budget + 1e-9;
+  node.textContent = "EURUSD estimate (1.5× ATR stop): minimum-lot risk " + money(minimumLotRisk,ctx.currency) +
+    " vs budget " + money(budget,ctx.currency) + ". " +
+    (affordable ? "Minimum lot fits this risk budget." :
+    "Minimum lot exceeds budget by " + money(minimumLotRisk-budget,ctx.currency) +
+    "; estimated allocation needed at this risk setting: " + money(requiredAllocation,ctx.currency) + ".") +
+    " Includes current spread, saved slippage and commission; actual fills and stop distance can differ. The bot will skip oversized minimum lots.";
 }
 
 async function loadBacktestReadiness(userId) {
