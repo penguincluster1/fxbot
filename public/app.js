@@ -403,6 +403,10 @@ async function loadBacktestEvaluations(userId) {
     const details=document.createElement("details");
     const summary=document.createElement("summary");summary.textContent="View folds & trades";details.append(summary);
     const method=document.createElement("p");method.textContent=item.metrics?.walk_forward_method || "Legacy single 70/30 split";details.append(method);
+    const diagnostic=item.metrics?.diagnostics || {};
+    const diagnosticLine=document.createElement("p");
+    diagnosticLine.textContent="Signal diagnostics: "+Number(diagnostic.signals_detected||0)+" signals detected; "+Number(diagnostic.skipped_minimum_lot||0)+" skipped because the minimum lot exceeded the risk budget.";
+    details.append(diagnosticLine);
     const folds=item.metrics?.folds || [];
     if(folds.length){
       const foldTable=document.createElement("table");
