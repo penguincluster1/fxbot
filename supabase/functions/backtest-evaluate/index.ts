@@ -70,6 +70,14 @@ function signalFor(name:string,bars:any[],point:number):any|null {
     if(prev<30&&now>=30)return {side:"buy",sl:a*1.25,tp:a*1.5};
     if(prev>70&&now<=70)return {side:"sell",sl:a*1.25,tp:a*1.5};
   }
+  // Trend-aligned pullback: EMA20/50 establish direction; RSI re-entry confirms momentum.
+  if(name==="ema_rsi_pullback_atr"&&c.length>=65) {
+    const fast=ema(c,20)!,slow=ema(c,50)!,prevFast=ema(c.slice(0,-1),20)!,prevSlow=ema(c.slice(0,-1),50)!;
+    const nowRsi=(v:number[])=>{const d=v.slice(1).map((x,i)=>x-v[i]).slice(-14);const g=mean(d.map(x=>Math.max(0,x))),l=mean(d.map(x=>Math.max(0,-x)));return l===0?100:100-100/(1+g/l);};
+    const now=nowRsi(c),prev=nowRsi(c.slice(0,-1)),close=c[c.length-1];
+    if(fast>slow&&prevFast>=prevSlow&&close>slow&&prev<40&&now>=40)return {side:"buy",sl:a*1.0,tp:a*1.5};
+    if(fast<slow&&prevFast<=prevSlow&&close<slow&&prev>60&&now<=60)return {side:"sell",sl:a*1.0,tp:a*1.5};
+  }
   return null;
 }
 function runSegment(bars:any[],warmup:any[],name:string,cost:any,risk:any) {
@@ -208,7 +216,7 @@ Deno.serve(async(req:Request)=>{
     const bars=candleRows.map((b:any)=>({...b,open:num(b.open,"open",Number.MIN_VALUE),high:num(b.high,"high",Number.MIN_VALUE),
       low:num(b.low,"low",Number.MIN_VALUE),close:num(b.close,"close",Number.MIN_VALUE),spread_points:num(b.spread_points,"spread",0)}));
     for(let i=1;i<bars.length;i++)if(Date.parse(bars[i].candle_open)<=Date.parse(bars[i-1].candle_open))throw new Error("candles_not_chronological");
-    const names=["sma_10_30_atr","ema_8_21_atr","rsi_14_reentry"],results=[];
+    const names=["sma_10_30_atr","ema_8_21_atr","rsi_14_reentry","ema_rsi_pullback_atr"],results=[];
     for(const key of names){
       const result=evaluate(bars,key,cost,risk);
       const metrics={...result,account_currency:"USD",allocation_usd:allocation,cost_profile_updated_at:costRow.updated_at,
