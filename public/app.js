@@ -186,7 +186,7 @@ async function loadBacktestCostEditor(userId) {
   const symbol = $("backtest-symbol")?.value || "EURUSD";
   const [snapshotResult, profileResult, brokerResult] = await Promise.all([
     supabase.from("market_symbol_snapshots")
-      .select("symbol,point_size,tick_size,tick_value,volume_min,volume_max,volume_step,specifications")
+      .select("symbol,point_size,tick_size,tick_value,spread_points,volume_min,volume_max,volume_step,specifications")
       .eq("user_id", userId).eq("symbol", symbol)
       .order("captured_at", { ascending: false }).limit(1).maybeSingle(),
     supabase.from("backtest_cost_profiles").select("*")
