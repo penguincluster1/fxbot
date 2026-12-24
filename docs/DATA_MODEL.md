@@ -1,0 +1,63 @@
+# Supabase data model
+
+## Security model
+
+Supabase Auth identifies the dashboard user. User-facing tables are expected to be scoped by `user_id` and protected by their row-level security policies. The browser uses only the publishable/anonymous key. Privileged ingestion and execution use server-side secrets in Edge Functions.
+
+The bridge ingest token authenticates the MT5 host to the Edge Functions. The service-role key must never be exposed in browser code, committed to Git, or placed in ordinary dashboard settings.
+
+The execution RPCs `claim_fxbot_demo_order(uuid,text)` and `report_fxbot_demo_order(...)` are security-definer functions with a fixed search path. Execute permission is revoked from `public`, `anon` and `authenticated`, and granted to `service_role`.
+
+## Main tables and roles
+
+The table names below are taken from current application/function/migration references. For exact columns, constraints, indexes, triggers and RLS policies, use the ordered SQL migrations in `supabase/migrations/` as the authoritative schema.
+
+| Table | Responsibility |
+|---|---|
+| `bot_settings` | Per-user operating mode, environment, allocation, risk limits, max positions and execution arming/live flags. |
+| `broker_connections` | FBS MT5 account identity, server/environment/currency, terminal status, heartbeat and broker account metrics. |
+| `equity_snapshots` | Time series of broker equity used for daily loss baseline and monitoring. |
+| `market_symbol_snapshots` | Latest bid/ask, spread, symbol contract specifications, margin/trade mode and swap metadata. |
+| `market_candles` | Historical/completed OHLC M5 bars, tick volume and spread. |
+| `market_candle_coverage` | Coverage/readiness view used by the dashboard. |
+| `backtest_cost_profiles` | Per-symbol commission, slippage, swap and confirmed broker specification assumptions. |
+| `strategy_evaluations` | Saved strategy research result, sample size, tested range, metrics and validation status. |
+| `trade_signals` | Strategy signal details, side, prices, risk, rationale, approval/status and expiry. |
+| `trade_orders` | Requested order, idempotency key, execution status, broker ticket, lease and execution result. |
+| `trade_positions` | Broker-reported/open position representation created after a reported fill. |
+| `trade_execution_observations` | Execution observations/diagnostic records from the broker path. |
+| `trade_deals` | Passive broker deal-history records ingested from MT5. |
+
+Some schema elements are views or functions rather than base tables; verify the migrations before writing SQL against them.
+
+## Execution lease fields
+
+Migration `202612180001_demo_execution_command_leases.sql` adds these fields to `trade_orders`:
+
+- `claim_token` — per-claim UUID used to authenticate a result.
+- `claim_expires_at` — short lease deadline (20 seconds at claim time).
+- `claim_account_login` — exact MT5 login the command is assigned to.
+- `execution_attempts` — claim attempt count.
+- `execution_result` — structured broker acknowledgement/fill metadata.
+
+The status constraint includes `queued`, `claimed`, `submitted`, `filled`, `partially_filled`, `rejected`, `cancelled` and `failed`.
+
+## Execution RPCs
+
+### `claim_fxbot_demo_order(p_user_id, p_account_login)`
+
+Returns one eligible order as JSON or null. It checks mode/arming, demo identity, account login, current heartbeat, USD currency, equity, daily loss, open positions, approved signal, eligible strategy evaluation, fresh quote, spread, symbol specifications, SL/TP geometry, volume, risk and margin. It leases the order using `FOR UPDATE SKIP LOCKED`.
+
+Expired claims are marked failed and require manual reconciliation. They are not automatically returned to the queue because the broker may have accepted the request before a connection failure.
+
+### `report_fxbot_demo_order(...)`
+
+Accepts only the recognized execution result statuses and requires a matching unexpired claim token and account login. On fill/partial fill it inserts a `trade_positions` row with conflict protection, updates the order and marks the signal executed. On reject/failure it stores an error.
+
+## Migration discipline
+
+- Add schema changes as new ordered SQL migration files.
+- Keep RLS and grants explicit; never solve an access issue by exposing service-role credentials.
+- Keep dashboard, Edge Function, SQL RPC and EA contracts aligned in one implementation change.
+- Document any new columns/statuses/RPCs here and add tests for security, idempotency and state transitions.
+- Do not modify production schema manually without a corresponding migration in the repository.
