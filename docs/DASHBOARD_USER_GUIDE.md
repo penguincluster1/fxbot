@@ -32,6 +32,20 @@ The current system is demo-only. Live trading must remain disabled.
 
 A stale quote or missing broker specification should be treated as unavailable data, not as permission to trade.
 
+## One-time demo diagnostic order
+
+The **One-time demo order** control is a deliberate, operator-initiated execution test. It is not a strategy signal and does not arm automatic trading.
+
+- Available only to a signed-in user with a fresh, connected FBS-Demo MT5 account in USD.
+- EURUSD market orders only.
+- The operator selects Buy/Sell and stop-loss / take-profit distances in pips.
+- The backend calculates volume from the saved allocation and per-trade risk, rounds down to broker volume step, and refuses the order if minimum lot risk or margin exceeds the configured budget.
+- A confirmation checkbox is required. The submit action creates one queued order; the EA must still claim it within its lease and pass all local MT5/broker checks.
+- Only one unresolved queued/claimed/submitted order is allowed at a time.
+- Recent order status is refreshed in the dashboard. Queued or claimed does not mean filled; reconcile filled trades against broker deals/positions.
+
+This control intentionally bypasses strategy-performance eligibility only for a single operator-confirmed diagnostic order. It does **not** bypass FBS-Demo identity, live-trading-off, fresh heartbeat/quote, daily-loss, max-position, spread, stop-distance, lot-size, risk or margin checks. It does not enable `auto_trading_enabled`.
+
 ## Strategy review
 
 Use **Review current market** to evaluate the latest completed EURUSD M5 candles. The output can be:
