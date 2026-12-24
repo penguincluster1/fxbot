@@ -30,6 +30,12 @@ The table names below are taken from current application/function/migration refe
 
 Some schema elements are views or functions rather than base tables; verify the migrations before writing SQL against them.
 
+## Diagnostic order metadata
+
+`trade_orders.order_purpose` distinguishes `strategy` (the default for existing and strategy-generated orders) from `diagnostic` (one-time operator-confirmed demo execution checks). The diagnostic signal uses strategy key `manual_demo_diagnostic`; it is not counted as a validated strategy.
+
+The `create_fxbot_demo_diagnostic_order(uuid,text,numeric,numeric)` function creates the signal and order atomically after validating the signed-in user's FBS-Demo account, settings, daily equity baseline, active-order/position limits, fresh EURUSD quote, spread, broker stop distance, volume step, risk budget and margin cap. It is executable only by `service_role`. The `demo-diagnostic-order` Edge Function validates the user's JWT and calls it server-side.
+
 ## Execution lease fields
 
 Migration `202612180001_demo_execution_command_leases.sql` adds these fields to `trade_orders`:
