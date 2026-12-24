@@ -16,3 +16,12 @@
 #demo-diagnostic-panel .notice{margin:12px 0}
 #demo-order-rows td:last-child{white-space:normal;min-width:180px;max-width:340px;overflow-wrap:anywhere}
 @media(max-width:760px){.diagnostic-form .grid-two{grid-template-columns:1fr}}
+
+.performance-summary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:16px 0}
+.performance-summary article{background:#0c1728;border:1px solid var(--line);border-radius:10px;padding:14px}
+.performance-summary span,.performance-summary strong{display:block}
+.performance-summary span{font-size:12px;color:var(--muted);margin-bottom:6px}
+.performance-summary strong{font-size:20px;font-variant-numeric:tabular-nums}
+.negative-value,#trade-performance-rows .loss-row td:nth-child(7){color:#f08b8b}
+.positive-value,#trade-performance-rows .win-row td:nth-child(7){color:#80d5a6}
+@media(max-width:760px){.performance-summary{grid-template-columns:1fr}}
