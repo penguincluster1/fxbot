@@ -328,8 +328,14 @@ void SendMarketBatch()
       double swap_thursday=SymbolInfoDouble(symbol,SYMBOL_SWAP_THURSDAY);
       double swap_friday=SymbolInfoDouble(symbol,SYMBOL_SWAP_FRIDAY);
       double swap_saturday=SymbolInfoDouble(symbol,SYMBOL_SWAP_SATURDAY);
-      double margin=SymbolInfoDouble(symbol,SYMBOL_MARGIN_INITIAL);
-      if(point<=0 || tick_size<=0 || tick_value<=0 || vol_min<=0 || vol_step<=0) continue;
+      // SYMBOL_MARGIN_INITIAL may be zero even when the broker can calculate margin.
+      // Use MT5's live margin calculator for both directions and keep the larger
+      // per-lot requirement as the conservative server-side estimate.
+      double margin_buy=0,margin_sell=0;
+      bool margin_buy_ok=OrderCalcMargin(ORDER_TYPE_BUY,symbol,1.0,tick.ask,margin_buy);
+      bool margin_sell_ok=OrderCalcMargin(ORDER_TYPE_SELL,symbol,1.0,tick.bid,margin_sell);
+      double margin=(margin_buy_ok && margin_sell_ok)?MathMax(margin_buy,margin_sell):0;
+      if(point<=0 || tick_size<=0 || tick_value<=0 || vol_min<=0 || vol_step<=0 || margin<=0) continue;
       long trade_mode=SymbolInfoInteger(symbol,SYMBOL_TRADE_MODE);
       if(added>0) items+=",";
       items+=StringFormat(
