@@ -74,3 +74,10 @@ Accepts only the recognized execution result statuses and requires a matching un
 `trade_execution_observations` stores passive MT5 deal-history facts, including deal ticket, order ticket, entry/exit type, volume, price, profit, commission, swap, fee, account currency and broker deal time. It is not itself the dashboard's closed-trade ledger.
 
 MT5 may assign a different order ticket to the closing deal than to the opening deal (for example, a stop-loss exit). Reconciliation must use MT5 `DEAL_POSITION_ID` (persisted as a dedicated position identifier) to group entry and exit deals. Net realised result is the sum of profit, commission, swap and fee across the position's deals. Reconciliation must be idempotent by broker/account/deal ticket and must never fabricate a close from account balance changes alone.
+
+
+## Position identifier and performance view
+
+Migration `202612240001_trade_performance_reconciliation.sql` adds nullable `position_identifier` to `trade_execution_observations`, indexes it, and creates `fxbot_trade_performance` with `security_invoker=true`. The view groups deals by user/account/position identifier and computes weighted entry/exit prices and net realised P/L (profit + commission + swap + fee). RLS on the source observations table continues to scope authenticated reads by `user_id`.
+
+A null position identifier means the observation predates the updated EA payload; do not infer the association from order tickets. The EA resends recent deal history and the telemetry upsert fills the identifier on subsequent batches. Partial exits and INOUT reversals have explicit non-closed/review statuses.
