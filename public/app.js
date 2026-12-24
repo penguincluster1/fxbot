@@ -189,8 +189,8 @@ async function queueDemoDiagnosticOrder(event) {
   button.disabled=true;
   message(note,"Checking your FBS-Demo account, quote, daily loss, lot size and risk budget…");
   try {
-    const {data,error}=await supabase.rpc("create_fxbot_demo_diagnostic_order",{
-      p_side:side,p_stop_pips:stop,p_target_pips:target
+    const {data,error}=await supabase.functions.invoke("demo-diagnostic-order",{
+      body:{side,stop_pips:stop,target_pips:target}
     });
     if(error) throw error;
     if(!data?.queued) {
