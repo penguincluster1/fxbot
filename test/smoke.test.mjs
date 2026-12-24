@@ -288,7 +288,7 @@ test("one-time demo diagnostics use the existing leased MT5 execution path witho
   assert.match(html, /diagnostic-target-pips/);
   assert.match(app, /functions\.invoke\("demo-diagnostic-order"/);
   assert.match(app, /loadDemoOrderHistory/);
-  assert.match(app, /No order will be queued automatically/);
+  assert.match(html, /No order will be queued automatically/);
   assert.match(edge, /auth\/v1\/user/);
   assert.match(edge, /create_fxbot_demo_diagnostic_order/);
   assert.match(edge, /SUPABASE_SERVICE_ROLE_KEY/);
