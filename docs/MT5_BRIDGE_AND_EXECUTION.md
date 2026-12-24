@@ -96,7 +96,28 @@ The EA then performs local checks before using `CTrade`. These include account/s
 - `failed`: transport, lease or execution failure; reconcile broker state before retrying.
 - `cancelled`: no longer eligible for execution.
 
-## Current limitation
+## One-time manual diagnostic orders
+
+A one-time diagnostic order is now supported through the dashboard and uses the **same** execution path as strategy orders:
+
+1. The signed-in dashboard calls the authenticated `demo-diagnostic-order` Edge Function.
+2. The function validates the user's Supabase session, then calls the service-role-only `create_fxbot_demo_diagnostic_order` SQL function.
+3. SQL creates an approved `manual_demo_diagnostic` signal and a `trade_orders` row marked `order_purpose='diagnostic'`. It calculates volume from the configured allocation/risk budget and broker contract specifications.
+4. The existing `mt5-execution` poller calls the same `claim_fxbot_demo_order` lease function. The diagnostic branch skips only the strategy-evaluation eligibility join; it still requires the approved diagnostic signal and every account, heartbeat, quote, daily-loss, position, spread, symbol-specification, SL/TP, risk and margin check.
+5. The existing EA validates the command and uses the same `CTrade` submission and result-reporting code.
+
+The diagnostic RPC is not executable by `anon` or `authenticated`; only the server-side `service_role` can call it. The Edge Function verifies the signed-in user's JWT and supplies that user's ID. This avoids granting browser clients direct insert/update access to trading tables.
+
+The dashboard confirmation is an explicit order request, not a guaranteed fill. The EA polls approximately every five seconds. If the queue remains unresolved, the dashboard blocks a second order. If a lease expires, reconcile MT5 positions/deals before retrying.
+
+The diagnostic order is limited to EURUSD, FBS-Demo, USD account/allocation, one outstanding order, and stop/target distances within the server-validated bounds. It does not enable automatic strategy trading and does not weaken the strategy validation gate.
+
+## Remaining limitations
+
+- No arbitrary multi-symbol or pending-order diagnostic interface.
+- No live trading path.
+- Broker execution still depends on the EA being compiled, attached, online and allowed to make loopback WebRequests.
+- Strategy-driven orders remain blocked when no strategy evaluation is marked `eligible_for_demo_forward_test`.
 
 The current SQL claim path requires a strategy evaluation marked `eligible_for_demo_forward_test`. If every evaluation is `not_validated`, strategy-driven orders will not be claimed. The separate `auto_trading_enabled` flag must also be true. A saved Automatic mode preference alone cannot create a trade.
 
