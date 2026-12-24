@@ -230,6 +230,9 @@ Deno.serve(async(req:Request)=>{
     const user=await userRes.json();if(!user?.id)return json({error:"invalid_session"},401);
     const payload=await req.json();const symbol=String(payload.symbol||"").toUpperCase();
     if(!SYMBOLS.includes(symbol))return json({error:"unsupported_symbol"},400);
+    const allowedStrategies=["sma_10_30_atr","ema_8_21_atr","rsi_14_reentry","ema_rsi_pullback_atr"];
+    const requestedStrategy=payload.strategy_key===undefined?null:String(payload.strategy_key);
+    if(requestedStrategy!==null&&!allowedStrategies.includes(requestedStrategy))return json({error:"unsupported_strategy"},400);
     const [broker,settings,costRows,symbolRows]=await Promise.all([
       rest("broker_connections?user_id=eq."+user.id+"&broker=eq.FBS&platform=eq.MT5&select=environment,broker_server,account_currency,terminal_connected&limit=1",service),
       rest("bot_settings?user_id=eq."+user.id+"&select=starting_balance_amount,starting_balance_currency,risk_per_trade_pct,daily_loss_limit_pct&limit=1",service),
@@ -266,7 +269,7 @@ Deno.serve(async(req:Request)=>{
     const bars=candleRows.map((b:any)=>({...b,open:num(b.open,"open",Number.MIN_VALUE),high:num(b.high,"high",Number.MIN_VALUE),
       low:num(b.low,"low",Number.MIN_VALUE),close:num(b.close,"close",Number.MIN_VALUE),spread_points:num(b.spread_points,"spread",0)}));
     for(let i=1;i<bars.length;i++)if(Date.parse(bars[i].candle_open)<=Date.parse(bars[i-1].candle_open))throw new Error("candles_not_chronological");
-    const names=["sma_10_30_atr","ema_8_21_atr","rsi_14_reentry","ema_rsi_pullback_atr"],results=[];
+    const names=requestedStrategy?[requestedStrategy]:allowedStrategies,results=[];
     for(const key of names){
       const result=evaluate(bars,key,cost,risk);
       const metrics={...result,account_currency:"USD",allocation_usd:allocation,cost_profile_updated_at:costRow.updated_at,
