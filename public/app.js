@@ -600,15 +600,18 @@ async function loadBacktestEvaluations(userId) {
 async function runBacktestEvaluation() {
   const button=$("run-backtest-button"), note=$("backtest-run-message");
   const symbol=$("backtest-symbol").value;
+  const strategies=["sma_10_30_atr","ema_8_21_atr","rsi_14_reentry","ema_rsi_pullback_atr"];
+  let completed=0;
   button.disabled=true;
-  message(note,"Running offline walk-forward tests for "+symbol+"…");
   try {
-    const {data,error}=await supabase.functions.invoke("backtest-evaluate",{body:{symbol}});
-    if(error) throw error;
-    if(data?.error) throw new Error(data.error+(data.candles!==undefined?" ("+data.candles+" / "+(data.required||600)+" candles)":""));
-    message(note,"Completed rolling walk-forward evaluations for "+symbol+". Review the fold metrics and trade-by-trade log below. No orders were placed.","success");
-    const {data:{user}}=await supabase.auth.getUser();
-    if(user) await loadBacktestEvaluations(user.id);
+    for(const strategy_key of strategies) {
+      message(note,"Testing "+strategy_key+" ("+(completed+1)+"/"+strategies.length+") in three historical windows…");
+      const {data,error}=await supabase.functions.invoke("backtest-evaluate",{body:{symbol,strategy_key}});
+      if(error) throw error;
+      if(data?.error) throw new Error(data.error+(data.candles!==undefined?" ("+data.candles+" / "+(data.required||15000)+" candles)":""));
+      completed++;
+    }
+    message(note,"Completed all four independent three-window evaluations for "+symbol+". Review the window metrics and trade-by-trade logs below. No orders were placed.","success");
   } catch(e) {
     let details=e?.message || "Backtest could not run.";
     try {
@@ -616,11 +619,15 @@ async function runBacktestEvaluation() {
       if(response && typeof response.json==="function") {
         const body=await response.json();
         details=body?.error || body?.message || details;
-        if(body?.candles!==undefined) details += " ("+body.candles+" / "+(body.required||700)+" candles)";
+        if(body?.candles!==undefined) details += " ("+body.candles+" / "+(body.required||15000)+" candles)";
       }
     } catch {}
-    message(note,"Not run: "+details,"error");
+    message(note,(completed?"Partial run: "+completed+"/"+strategies.length+" strategies saved. ":"Not run: ")+details,"error");
   } finally {
+    try {
+      const {data:{user}}=await supabase.auth.getUser();
+      if(user) await loadBacktestEvaluations(user.id);
+    } catch {}
     button.disabled=false;
   }
 }
