@@ -98,6 +98,16 @@
         <div class="panel-head"><div><p class="eyebrow">ORDER MONITOR</p><h2>Recent demo orders</h2></div><span id="demo-order-status" class="tag">No order queued</span></div>
         <div class="table-wrap"><table class="market-table"><thead><tr><th>Created</th><th>Purpose</th><th>Side / volume</th><th>Status</th><th>Broker ticket / reason</th></tr></thead><tbody id="demo-order-rows"><tr><td colspan="5">No demo orders recorded yet.</td></tr></tbody></table></div>
       </section>
+      <section class="panel market-panel" id="trade-performance-panel">
+        <div class="panel-head"><div><p class="eyebrow">BROKER-RECONCILED RESULTS</p><h2>Trade performance</h2></div><span id="trade-performance-status" class="tag">Waiting for MT5 deal history</span></div>
+        <div class="performance-summary">
+          <article><span>Closed trades</span><strong id="trade-performance-count">0</strong></article>
+          <article><span>Win rate</span><strong id="trade-performance-winrate">—</strong></article>
+          <article><span>Net realised P/L</span><strong id="trade-performance-net">—</strong></article>
+        </div>
+        <p class="muted">Results are reconciled from MT5 deal history by broker position identifier. Net realised P/L includes profit, commission, swap and fees. Partial exits remain open until the full position volume is closed; reversals are flagged for review.</p>
+        <div class="table-wrap"><table class="market-table"><thead><tr><th>Opened</th><th>Pair</th><th>Side</th><th>Lots</th><th>Avg entry</th><th>Avg exit</th><th>Net P/L</th><th>Status</th></tr></thead><tbody id="trade-performance-rows"><tr><td colspan="8">Waiting for MT5 deal history.</td></tr></tbody></table></div>
+      </section>
       <section class="panel market-panel">
         <div class="panel-head"><div><p class="eyebrow">STRATEGY REVIEW</p><h2>Current M5 signal review</h2></div><span id="strategy-review-updated" class="tag">Not reviewed yet</span></div>
         <p class="muted">Checks the latest completed EURUSD M5 candles against the three research strategies. Filters stale quotes, wide spreads and unavailable history. A candidate is not a trade instruction or a profitability claim.</p>
