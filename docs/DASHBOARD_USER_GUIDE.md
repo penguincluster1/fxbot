@@ -74,3 +74,10 @@ The current HTML interface is not a full broker terminal. Do not assume it has c
 - “Submitted” is not a confirmed fill.
 - “Filled” must still be reconciled against broker deals and positions.
 - A strategy evaluation marked not validated is not eligible for automatic strategy-driven demo orders.
+
+
+## Trade performance
+
+The dashboard's **Trade performance** panel reads the `fxbot_trade_performance` view and refreshes every 30 seconds. It shows closed-trade count, win rate, net realised P/L, and per-position entry/exit details. Net P/L includes broker-reported profit, commission, swap and fee.
+
+For the panel to populate, compile the latest `mt5/FXBotBridge.mq5` in MetaEditor and attach/reload that EA in the FBS-Demo MT5 terminal. The EA sends the broker's position identifier with deal history. Existing observations are backfilled when the EA resends recent history. A missing/blank performance table before this EA update is expected; do not manually edit trade results.
