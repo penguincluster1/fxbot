@@ -184,7 +184,7 @@ function evaluate(bars:any[],name:string,cost:any,risk:any) {
   }
   const oos=aggregateRuns(oosRuns,risk.capital);
   const stress=aggregateRuns(stressRuns,risk.capital);
-  const windowPass=(o:any)=>o.trade_count>=MIN_TRADES&&o.net_profit>0&&o.profit_factor!==null&&o.profit_factor>1&&o.max_drawdown_pct<=risk.max_drawdown_pct;
+  const windowPass=(o:any)=>o.trade_count>=MIN_TRADES&&o.net_profit>0&&(o.profit_factor===null?o.gross_profit>0:o.profit_factor>1)&&o.max_drawdown_pct<=risk.max_drawdown_pct;
   const oosPass=oosRuns.every(windowPass);
   const stressPass=stressRuns.every(windowPass);
   const enough=oosRuns.every((r:any)=>r.trade_count>=MIN_TRADES)&&stressRuns.every((r:any)=>r.trade_count>=MIN_TRADES);
