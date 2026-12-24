@@ -825,7 +825,7 @@ $("settings-form").addEventListener("submit", async (event) => {
   $("save-settings").disabled = false;
   if (error) return message(settingsMessage, error.message, "error");
   updateAllocationDisplay();
-  message(settingsMessage, mode === "automatic" ? "Automatic demo mode preference saved. Automatic order execution is still locked until the demo execution adapter and server-side risk checks are implemented and verified. Live trading remains disabled." : "Configuration saved. Auto limits recalculate from risk; manual limits remain as entered. Allocation caps future demo risk, not broker balance.", "success");
+  message(settingsMessage, mode === "automatic" ? "Automatic demo mode preference saved. Strategy-driven orders remain locked until a strategy is validated and automatic execution is explicitly armed. One-time demo diagnostics remain separate and require confirmation. Live trading remains disabled." : "Configuration saved. Auto limits recalculate from risk; manual limits remain as entered. Allocation caps future demo risk, not broker balance.", "success");
 });
 
 $("starting-balance").addEventListener("input", updateAllocationDisplay);
