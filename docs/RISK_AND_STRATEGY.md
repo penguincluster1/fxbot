@@ -43,9 +43,9 @@ The execution function's candidate generation currently scans EMA 8/21, RSI re-e
 
 ## Backtesting method
 
-The backtest function uses completed M5 OHLC bars, next-bar entries, broker spread, configured slippage, commission and swap assumptions. It uses a 500-candle training warm-up and evaluates one contiguous out-of-sample simulation after warm-up. Diagnostic 100-candle fold slices are reported, but equity/trades are not reset at fold boundaries. The current evaluation uses up to 5,000 recent candles.
+The backtest function uses completed M5 OHLC bars, next-bar entries, broker spread, configured slippage, commission and swap assumptions. The evaluator now requires 15,000 completed candles and splits them into three non-overlapping 5,000-candle windows. Each window uses 500 candles as indicator warm-up and 4,500 candles for out-of-sample evaluation. Equity resets between windows. Each window is evaluated separately under historical and stressed costs.
 
-The stress scenario adds 0.5 pip to historical spread and 2 points per side of slippage. The current validation gate requires at least 30 out-of-sample trades, positive net profit, profit factor above 1, drawdown within the configured limit, and the stress scenario to pass. The evaluator records `eligible_for_demo_forward_test` or `not_validated`; it does not rank strategies automatically or place orders.
+The stress scenario adds 0.5 pip to historical spread and 2 points per side of slippage. The current validation gate requires at least 30 out-of-sample trades in every window, positive net profit, profit factor above 1, drawdown within the configured limit, and the stressed-cost scenario to pass independently in every window. The evaluator records `eligible_for_demo_forward_test`, `not_validated`, or `insufficient_trade_sample`; it does not rank strategies automatically or place orders.
 
 Cost assumptions are not facts about future fills. Commission, swap and slippage must be checked against current broker terms and measured execution data where possible.
 
@@ -85,4 +85,4 @@ The existing RSI 30/70, 1.25 ATR stop / 1.5 ATR target rule lost in all three wi
 
 A stricter RSI 25-to-30 buy / 75-to-70 sell re-entry with a 1.25 ATR stop and 2.5 ATR target looked positive in the latest window (+$18.94, PF 2.81; stressed +$3.64, PF 1.34), but lost in the previous (-$3.04; stressed -$5.83) and earlier (-$7.05; stressed -$7.38) windows. It is therefore regime-dependent and must not be promoted or added to the execution candidate list.
 
-**Decision:** keep all strategy-driven execution blocked. Do not loosen validation, increase risk, or select parameters from the latest window alone. The next research change should add multi-period robustness reporting to the evaluator and test genuinely new entry logic across separate historical regimes before any strategy is considered for demo forward testing. The existing one-time diagnostic order path remains separate and unchanged.
+**Decision:** keep all strategy-driven execution blocked. Do not loosen validation, increase risk, or select parameters from the latest window alone. The multi-period robustness evaluator is now deployed as `backtest-evaluate` version 19. Existing saved evaluation rows predate this change and must be regenerated from the dashboard before their status is treated as a three-window result. Next, test genuinely new entry logic across separate historical regimes before any strategy is considered for demo forward testing. The existing one-time diagnostic order path remains separate and unchanged.
