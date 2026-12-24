@@ -306,3 +306,13 @@ test("one-time demo diagnostics use the existing leased MT5 execution path witho
   assert.match(lease, /report_fxbot_demo_order/);
   assert.match(app, /auto_trading_enabled: false, live_trading_enabled: false/);
 });
+
+
+test("MT5 market snapshots use a live conservative margin calculation instead of static initial margin", async () => {
+  const ea = await readFile(new URL("../mt5/FXBotBridge.mq5", import.meta.url), "utf8");
+  assert.match(ea, /OrderCalcMargin\(ORDER_TYPE_BUY,symbol,1\.0,tick\.ask,margin_buy\)/);
+  assert.match(ea, /OrderCalcMargin\(ORDER_TYPE_SELL,symbol,1\.0,tick\.bid,margin_sell\)/);
+  assert.match(ea, /MathMax\(margin_buy,margin_sell\)/);
+  assert.match(ea, /margin<=0\) continue/);
+  assert.doesNotMatch(ea, /double margin=SymbolInfoDouble\(symbol,SYMBOL_MARGIN_INITIAL\)/);
+});
