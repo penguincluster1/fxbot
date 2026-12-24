@@ -205,7 +205,7 @@ function evaluate(bars:any[],name:string,cost:any,risk:any) {
       every_window_must_pass:true,oos_net_profit_positive:true,oos_profit_factor_above:1,
       oos_drawdown_limit_pct:risk.max_drawdown_pct,stress_must_pass_every_window:true
     },
-    train:{candles:MIN_TRAIN,windows:trainRuns.map((r:any,i:number)=>({window:i+1,metrics:{...r,trades:undefined}}))},
+    train:{candles:MIN_TRAIN,folds:trainRuns.map((r:any,i:number)=>({fold:i+1,metrics:{...r,trades:undefined}}))},
     out_of_sample:{candles:(WINDOW_SIZE-MIN_TRAIN)*WINDOW_COUNT,metrics:oos,trades:oos.trades},
     windows:windowResults,
     folds:windowResults.map((w:any)=>({fold:w.window,training:w.training,out_of_sample:w.out_of_sample}))
