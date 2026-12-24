@@ -106,7 +106,7 @@ A one-time diagnostic order is now supported through the dashboard and uses the 
 4. The existing `mt5-execution` poller calls the same `claim_fxbot_demo_order` lease function. The diagnostic branch skips only the strategy-evaluation eligibility join; it still requires the approved diagnostic signal and every account, heartbeat, quote, daily-loss, position, spread, symbol-specification, SL/TP, risk and margin check.
 5. The existing EA validates the command and uses the same `CTrade` submission and result-reporting code.
 
-The diagnostic RPC is not executable by `anon` or `authenticated`; only the server-side `service_role` can call it. The Edge Function verifies the signed-in user's JWT and supplies that user's ID. This avoids granting browser clients direct insert/update access to trading tables.
+The diagnostic RPC is not executable by `anon` or `authenticated`; only the server-side `service_role` can call it. The Edge Function verifies the signed-in user's JWT and supplies that user's ID. This avoids granting browser clients direct insert/update access to trading tables. It also requires the authenticated user ID to match the configured `FXBOT_USER_ID` used by the MT5 execution service, so a different signed-in account cannot enqueue an order that the bridge will never poll.
 
 The dashboard confirmation is an explicit order request, not a guaranteed fill. The EA polls approximately every five seconds. If the queue remains unresolved, the dashboard blocks a second order. If a lease expires, reconcile MT5 positions/deals before retrying.
 
