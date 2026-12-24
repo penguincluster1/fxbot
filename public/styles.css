@@ -9,3 +9,10 @@
 .market-table { width:100%; border-collapse:collapse; min-width:620px; font-size:.9rem; }
 .market-table th,.market-table td { padding:.75rem .65rem; text-align:left; border-bottom:1px solid var(--border,#263247); white-space:nowrap; }
 .market-table th { color:var(--muted,#94a3b8); font-weight:600; }
+
+.diagnostic-form{max-width:760px}
+.diagnostic-confirm{display:flex!important;align-items:flex-start;gap:10px;padding:12px;border:1px solid var(--line);border-radius:10px;background:#0c1728;white-space:normal}
+.diagnostic-confirm input{width:17px;min-width:17px;height:17px;min-height:17px;margin:2px 0 0;accent-color:#5b9ce8}
+#demo-diagnostic-panel .notice{margin:12px 0}
+#demo-order-rows td:last-child{white-space:normal;min-width:180px;max-width:340px;overflow-wrap:anywhere}
+@media(max-width:760px){.diagnostic-form .grid-two{grid-template-columns:1fr}}
