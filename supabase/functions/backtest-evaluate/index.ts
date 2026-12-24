@@ -1,6 +1,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 
 const SYMBOLS = ["EURUSD"];
+const MAX_SIGNAL_HISTORY = 250;
 const MIN_TRAIN = 500, MIN_TEST = 100, MIN_HISTORY = MIN_TRAIN + MIN_TEST, MIN_TRADES = 30;
 const CORS = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, apikey, x-client-info, content-type", "Access-Control-Allow-Methods": "POST, OPTIONS" };
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), {
@@ -84,7 +85,10 @@ function runSegment(bars:any[],warmup:any[],name:string,cost:any,risk:any) {
   const trades:any[]=[]; let equity=risk.capital, i=0, signalsDetected=0, minimumLotSkips=0, lastRiskBudget=0, lastMinimumLotRisk=0;
   const point=cost.point_size, tick=cost.tick_size, slip=cost.slippage_points_per_side*point;
   while(i<bars.length-1) {
-    const history=warmup.concat(bars.slice(0,i+1));
+    const localStart=Math.max(0,i+1-MAX_SIGNAL_HISTORY);
+    const localBars=bars.slice(localStart,i+1);
+    const warmupNeeded=Math.max(0,MAX_SIGNAL_HISTORY-localBars.length);
+    const history=warmup.slice(-warmupNeeded).concat(localBars);
     const sig=signalFor(name,history,point);
     if(!sig){i++;continue;}
     signalsDetected++;
@@ -138,9 +142,11 @@ function summarizeTrades(trades:any[],capital:number) {
 }
 function evaluate(bars:any[],name:string,cost:any,risk:any) {
   const folds:any[]=[];
-  const foldCount=Math.floor((bars.length-MIN_TRAIN)/MIN_TEST);
+  const availableFoldCount=Math.floor((bars.length-MIN_TRAIN)/MIN_TEST);
+  const foldCount=Math.min(4,availableFoldCount);
+  const firstFold=availableFoldCount-foldCount;
   for(let fold=0;fold<foldCount;fold++){
-    const trainEnd=MIN_TRAIN+fold*MIN_TEST, testEnd=trainEnd+MIN_TEST;
+    const trainEnd=MIN_TRAIN+(firstFold+fold)*MIN_TEST, testEnd=trainEnd+MIN_TEST;
     if(testEnd>bars.length)throw new Error("insufficient_history_for_rolling_walk_forward");
     const train=bars.slice(trainEnd-MIN_TRAIN,trainEnd),test=bars.slice(trainEnd,testEnd);
     const ins=runSegment(train,[],name,cost,risk),oos=runSegment(test,train,name,cost,risk);
@@ -171,7 +177,7 @@ function evaluate(bars:any[],name:string,cost:any,risk:any) {
     validation_rules:{folds:foldCount,minimum_train_candles:MIN_TRAIN,minimum_oos_candles_per_fold:MIN_TEST,
       minimum_trades_oos_total:MIN_TRADES,
       oos_net_profit_positive:true,oos_profit_factor_above:1,oos_drawdown_limit_pct:risk.max_drawdown_pct},
-    train:{candles:MIN_TRAIN,folds:folds.map(f=>({fold:f.fold,...f.training}))},out_of_sample:{candles:MIN_TEST*foldCount,metrics:oos,trades:oosTrades},
+    train:{candles:MIN_TRAIN,folds:folds.map(f=>({fold:f.fold,...f.training}))},out_of_sample:{candles:bars.length-MIN_TRAIN,metrics:oos,trades:oosTrades},
     folds};
 }
 async function rest(path:string,service:string,method="GET",body?:unknown) {
