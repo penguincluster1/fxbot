@@ -22,7 +22,7 @@ test("dashboard is demo-only, supports Supabase auth and currency-neutral alloca
   assert.match(html, /live trading is disabled/i);
   assert.match(html, /value="automatic"/i);
   assert.match(app, /auto_trading_enabled: false, live_trading_enabled: false/);
-  assert.match(app, /Automatic order execution is still locked/);
+  assert.match(app, /Strategy-driven orders remain locked/);
   assert.match(html, /starting-currency/);
   assert.match(html, /USD — US Dollar/);
   assert.match(html, /max="5" step="0.05"/);
