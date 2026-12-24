@@ -190,7 +190,11 @@ test("offline backtest runner is authenticated, cost-gated and never executes or
   assert.match(runner, /diagnostics,walk_forward_method/);
   assert.match(app, /Signal diagnostics:/);
   assert.match(app, /skipped because the minimum lot exceeded the risk budget/);
-  assert.match(runner, /out_of_sample:\{candles:MIN_TEST\*foldCount,metrics:oos\}/);
+  assert.match(runner, /out_of_sample:\{candles:MIN_TEST\*foldCount,metrics:oos,trades:oosTrades\}/);
+  assert.match(runner, /const oosRun=runSegment\(bars\.slice\(MIN_TRAIN\),bars\.slice\(0,MIN_TRAIN\),name,cost,risk\)/);
+  assert.match(runner, /trades and equity are not reset at their boundaries/);
+  assert.match(runner, /historical spread \+ 0\.5 pip and slippage \+ 2 points per side/);
+  assert.match(runner, /const pass=enough&&oos\.net_profit>0&&pfPass&&oos\.max_drawdown_pct<=risk\.max_drawdown_pct&&stressPass/);
   assert.doesNotMatch(runner, /WALK_FORWARD_FOLDS/);
   assert.match(runner, /entry_price:entry,exit_price:exitPrice/);
   assert.doesNotMatch(runner, /OrderSend|trade\/orders/i);
