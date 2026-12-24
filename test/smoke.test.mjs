@@ -146,7 +146,7 @@ test("backtest dashboard requires explicit costs and three independent 5,000-can
   assert.match(html, /15,000 completed M5 candles/);
   assert.match(app, /count >= 15000/);
   assert.match(app, /View windows & trades/);
-  assert.match(app, /market_candle_coverage/);
+  assert.match(app, /select\("candle_open", \{ count: "exact", head: true \}\)/);
   assert.match(app, /backtest_cost_profiles/);
   assert.match(app, /costs_confirmed: \$\("backtest-costs-confirmed"\)\.checked/);
   assert.match(app, /Cost profile saved for .* as unverified/);
