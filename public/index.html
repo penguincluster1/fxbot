@@ -82,6 +82,22 @@
         <div class="table-wrap"><table class="market-table"><thead><tr><th>Symbol</th><th>Bid</th><th>Ask</th><th>Spread</th><th>Min lot</th><th>Lot step</th><th>Trade mode</th></tr></thead><tbody id="market-rows"><tr><td colspan="7">No market snapshots received yet.</td></tr></tbody></table></div>
       </section>
       <section class="panel market-panel"><div class="panel-head"><div><p class="eyebrow">PAIR SUITABILITY</p><h2>Pairs to monitor</h2></div><span id="pair-recommendation-status" class="tag">Waiting for quotes</span></div><p class="muted">Ranks only supported FX symbols using quote freshness, full broker trade mode and spread of 2.0 pips or less. This is a watchlist filter, not a buy/sell signal.</p><div class="table-wrap"><table class="market-table"><thead><tr><th>Pair</th><th>Spread</th><th>Quote age</th><th>Assessment</th></tr></thead><tbody id="pair-recommendation-rows"><tr><td colspan="4">Waiting for fresh MT5 FX quotes.</td></tr></tbody></table></div><div class="panel-head"><div><p class="eyebrow">HISTORICAL DATA</p><h2>M5 candle collection</h2></div><span id="candle-coverage-status" class="tag">Waiting for MT5 candles</span></div><div class="table-wrap"><table class="market-table"><thead><tr><th>Pair</th><th>Candles</th><th>Oldest</th><th>Latest</th></tr></thead><tbody id="candle-coverage-rows"><tr><td colspan="4">No historical candles yet.</td></tr></tbody></table></div><div class="notice"><strong>Strategy testing:</strong> EURUSD needs at least 600 M5 candles to begin (500 training + one 100-candle out-of-sample fold). Each additional 100 candles adds another distinct out-of-sample fold; up to the latest 5,000 candles are evaluated. and your confirmed research cost assumptions before it can enter testing. No strategy is ranked from incomplete data.</div></section>
+      <section class="panel market-panel" id="demo-diagnostic-panel">
+        <div class="panel-head"><div><p class="eyebrow">DEMO EXECUTION DIAGNOSTIC</p><h2>One-time demo order</h2></div><span class="tag">Manual confirmation required</span></div>
+        <p class="notice">This submits one real market order to your verified FBS-Demo account when the MT5 EA polls it. It is not a simulated trade. The order uses your saved allocation and risk limit, and must pass the same broker, stop-loss, spread, margin and daily-loss checks. Live trading remains disabled.</p>
+        <form id="demo-diagnostic-form" class="settings-form diagnostic-form">
+          <label>EURUSD direction<select id="diagnostic-side"><option value="buy">Buy</option><option value="sell">Sell</option></select></label>
+          <div class="grid-two">
+            <label>Stop-loss distance (pips)<input id="diagnostic-stop-pips" type="number" min="2" max="50" step="0.5" value="5" required></label>
+            <label>Take-profit distance (pips)<input id="diagnostic-target-pips" type="number" min="2" max="100" step="0.5" value="8" required></label>
+          </div>
+          <label class="diagnostic-confirm"><input id="diagnostic-confirm" type="checkbox" required> I understand this queues a real FBS-Demo market order. It may fill quickly and can lose demo funds.</label>
+          <button type="submit" id="queue-demo-diagnostic">Queue one demo diagnostic order</button>
+          <p id="demo-diagnostic-message" class="form-message" role="status" aria-live="polite">Waiting for confirmation. No order will be queued automatically.</p>
+        </form>
+        <div class="panel-head"><div><p class="eyebrow">ORDER MONITOR</p><h2>Recent demo orders</h2></div><span id="demo-order-status" class="tag">No order queued</span></div>
+        <div class="table-wrap"><table class="market-table"><thead><tr><th>Created</th><th>Purpose</th><th>Side / volume</th><th>Status</th><th>Broker ticket / reason</th></tr></thead><tbody id="demo-order-rows"><tr><td colspan="5">No demo orders recorded yet.</td></tr></tbody></table></div>
+      </section>
       <section class="panel market-panel">
         <div class="panel-head"><div><p class="eyebrow">STRATEGY REVIEW</p><h2>Current M5 signal review</h2></div><span id="strategy-review-updated" class="tag">Not reviewed yet</span></div>
         <p class="muted">Checks the latest completed EURUSD M5 candles against the three research strategies. Filters stale quotes, wide spreads and unavailable history. A candidate is not a trade instruction or a profitability claim.</p>
