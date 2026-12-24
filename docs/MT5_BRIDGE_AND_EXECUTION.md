@@ -147,3 +147,19 @@ The EA already sends passive MT5 deal history every 60 seconds to `/mt5/deals`. 
 Do not infer a closed trade by matching the entry order ticket to the exit order ticket. The next implementation should include the MT5 position identifier on every deal, persist it with a migration, reconcile entry and exit deals idempotently, update the matching `trade_positions` row to closed, and expose realised net P/L (profit + commission + swap + fee) in the existing dashboard. Preserve the existing FBS-Demo-only path and all execution safeguards.
 
 The one-time diagnostic flow described above is supported and uses the existing execution path. It does not arm strategy trading.
+
+
+## Position-based closed-trade reconciliation (2026-12-24)
+
+The EA deal batch now includes MT5 `DEAL_POSITION_ID` as the string field `position_identifier`. The telemetry Edge Function accepts this optional field for backward compatibility and stores it in `trade_execution_observations.position_identifier`. The field is a string over the wire to avoid JavaScript numeric precision loss.
+
+The `fxbot_trade_performance` view groups deal observations by user, FBS-Demo account and position identifier. It reports volume-weighted entry/exit prices, entry/exit volumes, and net realised P/L as the sum of profit, commission, swap and fee. The view uses `security_invoker=true`, and authenticated access remains constrained by the underlying observations table's RLS policy.
+
+Important reconciliation behaviour:
+- Existing observations with a null position identifier are not guessed or matched by order ticket.
+- The EA resends recent history batches; after the updated EA is compiled and attached, upserts refresh those historical rows with their position identifiers.
+- Partial exits remain open until total exit volume reaches entry volume.
+- INOUT reversals are marked `review_required` rather than being misreported as ordinary closed trades.
+- This is a demo performance ledger; it does not arm strategy execution.
+
+The updated source is `mt5/FXBotBridge.mq5`. It must be compiled in MetaEditor and the resulting EA attached/reloaded in the FBS-Demo MT5 terminal. Updating the repository source does not update an already compiled EA binary in the terminal.
