@@ -56,3 +56,33 @@ Cost assumptions are not facts about future fills. Commission, swap and slippage
 - The available instrument/research scope is narrower than the telemetry symbol list.
 - The current SQL claim gate requires a qualifying evaluation. It must not be weakened simply to produce more trades.
 - A losing or non-validated strategy should remain blocked from automatic strategy execution. Demo execution diagnostics should test the adapter separately through a specifically approved, audited path that preserves risk and broker checks.
+
+
+## Historical strategy recheck — 2026-12-24
+
+The latest saved EURUSD M5 evaluation covered 5,000 candles (500-candle warm-up and a 4,500-candle contiguous out-of-sample run). All four existing rules remained `not_validated`:
+
+| Strategy | OOS trades | Net P/L (USD) | Profit factor | Win rate | Max drawdown |
+|---|---:|---:|---:|---:|---:|
+| `rsi_14_reentry` | 178 | -10.40 | 0.724 | 37.6% | 5.29% |
+| `ema_rsi_pullback_atr` | 114 | -13.83 | 0.478 | 22.8% | 5.78% |
+| `sma_10_30_atr` | 94 | -15.50 | 0.401 | 22.3% | 6.42% |
+| `ema_8_21_atr` | 117 | -20.80 | 0.348 | 19.7% | 8.52% |
+
+The stressed-cost results were also negative for every rule. The RSI re-entry rule was the least weak of the four, but it was not profitable and did not pass the stress gate.
+
+### Research-only RSI parameter sensitivity
+
+A separate offline sensitivity check used three adjacent 5,000-candle historical windows, each with a 500-candle warm-up and 4,500-candle out-of-sample segment. It retained the confirmed EURUSD cost profile, $250 allocation cap and 0.25% risk setting. This was exploratory research, not a production evaluation or an execution signal.
+
+The existing RSI 30/70, 1.25 ATR stop / 1.5 ATR target rule lost in all three windows:
+
+| Window | Net P/L | Profit factor | Stressed net P/L |
+|---|---:|---:|---:|
+| Latest | -$11.05 | 0.70 | -$22.62 |
+| Previous | -$16.89 | 0.61 | -$26.50 |
+| Earlier | -$23.78 | 0.45 | -$26.17 |
+
+A stricter RSI 25-to-30 buy / 75-to-70 sell re-entry with a 1.25 ATR stop and 2.5 ATR target looked positive in the latest window (+$18.94, PF 2.81; stressed +$3.64, PF 1.34), but lost in the previous (-$3.04; stressed -$5.83) and earlier (-$7.05; stressed -$7.38) windows. It is therefore regime-dependent and must not be promoted or added to the execution candidate list.
+
+**Decision:** keep all strategy-driven execution blocked. Do not loosen validation, increase risk, or select parameters from the latest window alone. The next research change should add multi-period robustness reporting to the evaluator and test genuinely new entry logic across separate historical regimes before any strategy is considered for demo forward testing. The existing one-time diagnostic order path remains separate and unchanged.
