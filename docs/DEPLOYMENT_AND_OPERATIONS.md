@@ -31,6 +31,7 @@ Supabase hosts Auth, Postgres, migrations and Edge Functions. The current Edge F
 
 - `supabase/functions/mt5-telemetry/`
 - `supabase/functions/mt5-execution/`
+- `supabase/functions/demo-diagnostic-order/`
 - `supabase/functions/strategy-review/`
 - `supabase/functions/backtest-evaluate/`
 
