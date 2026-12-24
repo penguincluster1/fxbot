@@ -273,8 +273,8 @@ void SendDealBatch()
       if(volume<=0 || price<=0 || deal_time_utc<=0) continue;
       if(added>0) items+=",";
       items+=StringFormat(
-         "{\"deal_ticket\":\"%I64d\",\"order_ticket\":\"%I64u\",\"symbol\":\"%s\",\"deal_type\":\"%s\",\"entry_type\":\"%s\",\"volume\":%.4f,\"price\":%.10f,\"profit\":%.8f,\"commission\":%.8f,\"swap\":%.8f,\"fee\":%.8f,\"deal_time\":%I64d}",
-         (long)ticket,(long)HistoryDealGetInteger(ticket,DEAL_ORDER),JsonEscape(symbol),
+         "{\"deal_ticket\":\"%I64d\",\"order_ticket\":\"%I64u\",\"position_identifier\":\"%I64d\",\"symbol\":\"%s\",\"deal_type\":\"%s\",\"entry_type\":\"%s\",\"volume\":%.4f,\"price\":%.10f,\"profit\":%.8f,\"commission\":%.8f,\"swap\":%.8f,\"fee\":%.8f,\"deal_time\":%I64d}",
+         (long)ticket,(long)HistoryDealGetInteger(ticket,DEAL_ORDER),(long)HistoryDealGetInteger(ticket,DEAL_POSITION_ID),JsonEscape(symbol),
          type==DEAL_TYPE_BUY?"buy":"sell",entry_name,volume,price,
          HistoryDealGetDouble(ticket,DEAL_PROFIT),HistoryDealGetDouble(ticket,DEAL_COMMISSION),
          HistoryDealGetDouble(ticket,DEAL_SWAP),HistoryDealGetDouble(ticket,DEAL_FEE),deal_time_utc);
