@@ -51,6 +51,10 @@ Deno.serve(async (req: Request) => {
     if (!identity.ok) return json(401, { error: "invalid_or_expired_session" });
     const user = await identity.json();
     if (!user?.id) return json(401, { error: "authenticated_user_not_found" });
+    const configuredUserId = Deno.env.get("FXBOT_USER_ID") ?? "";
+    if (!configuredUserId || user.id !== configuredUserId) {
+      return json(403, { error: "user_not_configured_for_mt5_execution" });
+    }
 
     const response = await fetch(base + "/rest/v1/rpc/create_fxbot_demo_diagnostic_order", {
       method: "POST",
