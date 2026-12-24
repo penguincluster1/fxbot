@@ -13,6 +13,7 @@ let telemetryTimer = null;
 let marketTimer = null;
 let candleTimer = null;
 let orderTimer = null;
+let performanceTimer = null;
 let backtestProfiles = new Map();
 let affordabilityContext = null;
 
@@ -79,6 +80,7 @@ function showSession(session) {
     marketTimer = null;
     candleTimer = null;
     if (orderTimer) clearInterval(orderTimer);
+  if (performanceTimer) clearInterval(performanceTimer);
     orderTimer = null;
   }
 }
@@ -168,6 +170,51 @@ async function loadDemoOrderHistory(userId) {
       detail
     ];
     for(const value of values){const td=document.createElement("td");td.textContent=String(value);tr.append(td);}
+    body.append(tr);
+  }
+}
+
+async function loadTradePerformance(userId) {
+  const body = $("trade-performance-rows");
+  if (!body) return;
+  const { data, error } = await supabase.from("fxbot_trade_performance")
+    .select("user_id,account_currency,position_identifier,symbol,side,opened_at,closed_at,entry_volume,exit_volume,average_entry_price,average_exit_price,net_realized_pnl,deal_count,trade_status")
+    .eq("user_id", userId).order("opened_at", { ascending: false }).limit(30);
+  if (error) {
+    $("trade-performance-status").textContent = "Performance unavailable";
+    body.replaceChildren();
+    const tr=document.createElement("tr"),td=document.createElement("td");
+    td.colSpan=8;td.textContent="Could not load reconciled MT5 deal history. Check the updated EA and database access.";tr.append(td);body.append(tr);
+    return;
+  }
+  body.replaceChildren();
+  const rows=data||[], closed=rows.filter(x=>x.trade_status==="closed");
+  const wins=closed.filter(x=>Number(x.net_realized_pnl)>0).length;
+  const net=closed.reduce((sum,x)=>sum+Number(x.net_realized_pnl||0),0);
+  const currency=rows.find(x=>x.account_currency)?.account_currency||"USD";
+  $("trade-performance-count").textContent=String(closed.length);
+  $("trade-performance-winrate").textContent=closed.length?((wins/closed.length)*100).toFixed(1)+"%":"—";
+  $("trade-performance-net").textContent=money(net,currency);
+  $("trade-performance-net").className=net<0?"negative-value":net>0?"positive-value":"";
+  $("trade-performance-status").textContent=rows.length?closed.length+" closed · "+(rows.length-closed.length)+" open / review":"Waiting for MT5 deal history";
+  if(!rows.length){
+    const tr=document.createElement("tr"),td=document.createElement("td");
+    td.colSpan=8;td.textContent="No reconciled MT5 trades yet. Attach the updated FXBot EA and keep MT5 connected to FBS-Demo.";tr.append(td);return;
+  }
+  for(const item of rows){
+    const tr=document.createElement("tr"),pnl=Number(item.net_realized_pnl||0);
+    const status=item.trade_status==="closed"?"Closed":item.trade_status==="review_required"?"Review required":"Open";
+    const values=[
+      item.opened_at?new Date(item.opened_at).toLocaleString():"—",item.symbol||"—",
+      String(item.side||"").toUpperCase()||"—",Number(item.entry_volume||0).toFixed(2),
+      item.average_entry_price==null?"—":Number(item.average_entry_price).toFixed(5),
+      item.average_exit_price==null?"—":Number(item.average_exit_price).toFixed(5),
+      item.trade_status==="closed"?money(pnl,item.account_currency||currency):(pnl===0?"—":money(pnl,item.account_currency||currency)+" realised so far"),
+      status
+    ];
+    for(const value of values){const td=document.createElement("td");td.textContent=String(value);tr.append(td);}
+    if(item.trade_status==="closed"&&pnl<0)tr.classList.add("loss-row");
+    if(item.trade_status==="closed"&&pnl>0)tr.classList.add("win-row");
     body.append(tr);
   }
 }
@@ -734,12 +781,16 @@ function startTelemetryPolling(userId) {
   if (orderTimer) clearInterval(orderTimer);
   loadBrokerTelemetry(userId).catch((e) => console.error("Broker telemetry load failed", e));
   loadDemoOrderHistory(userId).catch((e) => console.error("Demo order history load failed", e));
+  loadTradePerformance(userId).catch((e) => console.error("Trade performance load failed", e));
   telemetryTimer = setInterval(() => {
     loadBrokerTelemetry(userId).catch((e) => console.error("Broker telemetry refresh failed", e));
   }, 15000);
   orderTimer = setInterval(() => {
     loadDemoOrderHistory(userId).catch((e) => console.error("Demo order history refresh failed", e));
   }, 5000);
+  performanceTimer = setInterval(() => {
+    loadTradePerformance(userId).catch((e) => console.error("Trade performance refresh failed", e));
+  }, 30000);
   startMarketPolling(userId);
 }
 
