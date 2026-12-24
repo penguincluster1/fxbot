@@ -1,49 +1,59 @@
 # FXBot
 
-A demo-first, risk-controlled MetaTrader 5 automation platform with a responsive web dashboard.
+FXBot is a demo-first, risk-controlled MetaTrader 5 research and execution system with a static web dashboard, Supabase backend and an MT5-hosted Expert Advisor.
 
-## Product goals
-- Start on an FBS MT5 demo account with a configured virtual balance of NGN 10,000 (the broker's actual account deposit currency and conversion rules remain authoritative).
-- Provide dashboard-switchable manual, approval-required, and automatic execution modes.
-- Rank eligible symbols and recommend pairs using spread, volatility, session suitability, and historical out-of-sample results.
-- Test multiple strategies and select only those that pass validation. Target several valid micro-trade opportunities per day, but never force trades to meet a quota.
-- Show broker-sourced balance, equity, margin, free margin, positions, orders, and trade history.
-- Make risk, lot sizing, SL/TP, exposure, daily loss limits, and emergency stop explicit and configurable.
-- Keep the trading agent independent of the user's personal computer.
+**Current implementation and operating instructions:** see the [documentation index](docs/README.md).
 
-## Safety defaults
-- Demo-only; live execution disabled in the initial release.
-- Approval-required mode by default.
-- Initial risk budget: 0.25% of equity per trade, subject to broker minimum-volume constraints.
-- Daily loss lockout and maximum open-position limits enabled.
-- No martingale, grid, averaging down, or loss-recovery sizing.
-- Reject orders without a valid broker-accepted stop loss.
-- Validate contract size, min/max/step volume, tick value, margin, spread, commission, swap, and account currency before sizing.
-- If minimum lot size makes the risk budget impossible, skip the trade.
-- Use idempotent order submission, broker reconciliation, heartbeat monitoring, and fail-closed behavior.
-- Never store broker passwords in source control or browser storage. Use server-side secrets only.
+## Current architecture
 
-## Proposed architecture
-- Frontend: Next.js/TypeScript dashboard on Cloudflare Pages/Workers free tier where limits permit.
-- Backend/data: existing Supabase project for Auth, Postgres, Realtime, settings, audit events, signals, orders, and history. Apply RLS to all exposed tables.
-- Broker execution: MT5 Expert Advisor (MQL5) is the preferred broker-native adapter. A conventional Python MetaTrader5 bridge requires a continuously running Windows MT5 terminal and is not assumed to run on Cloudflare Workers.
-- Hosting constraint: Cloudflare Workers and Supabase do not themselves provide a persistent Windows MT5 terminal. A truly always-on free Windows VPS is not assumed available. Investigate FBS-sponsored VPS eligibility and MetaTrader/MQL5 virtual hosting before promising unattended cloud execution.
-- GitHub repository: penguincluster1/fxbot.
+- **Dashboard:** static HTML/CSS/JavaScript in `public/`, built by `scripts/build.mjs` into `dist/`.
+- **Hosting:** GitHub Actions builds/tests and can deploy the static dashboard to Cloudflare Workers.
+- **Backend:** Supabase Auth, Postgres, SQL migrations and Edge Functions.
+- **MT5 adapter:** `mt5/FXBotBridge.mq5` runs in the FBS MT5 terminal.
+- **Local transport:** `server/bridge.py` receives MT5 requests on loopback and forwards telemetry / execution requests to Supabase.
+- **Research:** EURUSD M5 strategy review and offline walk-forward backtesting.
+- **Execution:** guarded demo command polling and reporting through the existing Edge Function, SQL lease/report functions and EA `CTrade` path.
 
-## Delivery phases
-1. Verify broker/account capabilities, symbol specifications, and risk model.
-2. Design Supabase schema with RLS, audit log, and dashboard read models.
-3. Build dashboard shell and simulated/demo controls.
-4. Build MT5 EA adapter with heartbeat, reconciliation, and safe order handling.
-5. Build backtesting with realistic spread, commission, slippage, and out-of-sample validation.
-6. Demo forward-test and fault-inject reconnects, duplicate requests, and broker rejections.
-7. Deploy unattended execution only after a supported always-on MT5 hosting route is verified.
-8. Keep live trading disabled until a separate explicit opt-in and adequate demo evidence.
+This repository is not the originally proposed Next.js application. The current dashboard is a static site.
 
-## Non-goals
-- No guaranteed returns or guaranteed number of trades.
-- No requirement for the operator to read charts; show explainable signal and risk summaries.
-- No live trading or real-money credentials in the initial build.
+## Safety and execution status
 
-## Secrets
-Never commit broker credentials, API keys, access tokens, or service-role keys. Configure secrets only in the appropriate server-side secret store.
+- The supported broker execution environment is FBS MT5 demo on server `FBS-Demo`.
+- Live trading is forbidden by the current execution path and must remain disabled.
+- The configured allocation is a risk/margin cap, separate from the broker's actual balance/equity.
+- Risk sizing must respect broker minimum volume, volume step, stop-loss distance, daily loss, maximum positions and margin limits.
+- If the minimum lot exceeds the risk budget, skip the candidate; never increase risk to force a trade.
+- No martingale, grid, averaging down or loss-recovery sizing.
+- A saved `automatic` mode preference does not arm order execution. The separate arming flag and server/EA safety gates must also pass.
+- A strategy-review candidate or backtest result does not itself place an order.
+- An expired execution lease requires broker reconciliation; it must not be blindly requeued.
+
+The existence of an execution path does not mean an order has been placed or that automatic trading is currently armed. Check current settings, strategy eligibility, broker heartbeat, logs and order records before drawing conclusions.
+
+## Research scope
+
+The current strategy research/execution focus is EURUSD M5. The market telemetry layer can collect additional supported FX symbols, but that does not mean each symbol is enabled for strategy execution. Strategy evaluation includes out-of-sample and stressed-cost gates; no strategy is guaranteed profitable and no trade quota is promised.
+
+## Repository layout
+
+```text
+public/                         Static dashboard
+scripts/build.mjs               Static build
+mt5/FXBotBridge.mq5             MT5 EA
+server/bridge.py                Loopback telemetry/execution bridge
+server/risk_engine.py           Fail-closed candidate risk calculator
+supabase/functions/             Supabase Edge Functions
+supabase/migrations/            Database schema and RPC migrations
+docs/                           System, operations and troubleshooting docs
+.github/workflows/ci-deploy.yml CI/build/Cloudflare deployment
+```
+
+## Development
+
+The GitHub Actions workflow runs the Node test suite, Python bridge syntax check, Python risk-engine tests and static build. Markdown-only and `docs/**` changes are excluded from the normal push build/deploy trigger.
+
+Never commit broker passwords, Supabase service-role keys, ingest tokens, API tokens or other secrets. Store them only in the appropriate server-side secret store.
+
+## Documentation
+
+Start at [docs/README.md](docs/README.md). It describes the implemented system, dashboard, MT5 bridge, execution gates, risk/research, data model, deployment and troubleshooting. Where documentation and implementation disagree, source code and ordered migrations are authoritative; update both in the same change.
