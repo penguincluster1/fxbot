@@ -119,6 +119,31 @@ The diagnostic order is limited to EURUSD, FBS-Demo, USD account/allocation, one
 - Broker execution still depends on the EA being compiled, attached, online and allowed to make loopback WebRequests.
 - Strategy-driven orders remain blocked when no strategy evaluation is marked `eligible_for_demo_forward_test`.
 
-The current SQL claim path requires a strategy evaluation marked `eligible_for_demo_forward_test`. If every evaluation is `not_validated`, strategy-driven orders will not be claimed. The separate `auto_trading_enabled` flag must also be true. A saved Automatic mode preference alone cannot create a trade.
 
-A manual demo diagnostic order flow is **not documented as available** because no such operator-facing flow has been verified in the current dashboard. Any future diagnostic mode must be explicitly designed into the existing order schema and keep the same demo identity, risk, stop-loss, margin, lease and reporting protections.
+## Verified demo execution record — 2026-12-24
+
+The first confirmed diagnostic execution on the connected FBS-Demo account completed end-to-end:
+
+| Field | Observed value |
+|---|---|
+| Symbol / direction / size | EURUSD BUY / 0.01 lot |
+| Entry order ticket | 2233843990 |
+| Entry deal ticket | 1983707498 |
+| Entry price | 1.07081 |
+| Exit deal ticket | 1983713731 |
+| Exit order ticket | 2233850722 |
+| Exit type | OUT (stop-loss exit) |
+| Exit price | 1.07032 |
+| Broker-reported deal profit | -$0.49 USD |
+| Exit time | 2026-12-24 20:33:26 UTC |
+| Latest account heartbeat | 0 open positions; balance/equity $19,999.51 |
+
+The entry and exit order tickets differ because the closing stop-loss order generated a separate order ticket. The deal-history records are the broker evidence for the realised result; the account balance movement agrees with the -$0.49 deal profit. No additional commission, swap or fee was reported for these two deals.
+
+### Deal-history reconciliation limitation
+
+The EA already sends passive MT5 deal history every 60 seconds to `/mt5/deals`. The telemetry Edge Function stores these rows in `trade_execution_observations`. This is currently an observation ledger, not a realised-trade reporting pipeline: the payload does not include MT5 `DEAL_POSITION_ID`, the exit order ticket differs from the entry order ticket, and the dashboard does not yet present a reconciled closed-trade/performance view.
+
+Do not infer a closed trade by matching the entry order ticket to the exit order ticket. The next implementation should include the MT5 position identifier on every deal, persist it with a migration, reconcile entry and exit deals idempotently, update the matching `trade_positions` row to closed, and expose realised net P/L (profit + commission + swap + fee) in the existing dashboard. Preserve the existing FBS-Demo-only path and all execution safeguards.
+
+The one-time diagnostic flow described above is supported and uses the existing execution path. It does not arm strategy trading.
