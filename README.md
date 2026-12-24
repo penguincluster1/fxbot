@@ -12,7 +12,7 @@ FXBot is a demo-first, risk-controlled MetaTrader 5 research and execution syste
 - **MT5 adapter:** `mt5/FXBotBridge.mq5` runs in the FBS MT5 terminal.
 - **Local transport:** `server/bridge.py` receives MT5 requests on loopback and forwards telemetry / execution requests to Supabase.
 - **Research:** EURUSD M5 strategy review and offline walk-forward backtesting.
-- **Execution:** guarded demo command polling and reporting through the existing Edge Function, SQL lease/report functions and EA `CTrade` path.
+- **Execution:** guarded demo command polling and reporting through the existing Edge Function, SQL lease/report functions and EA `CTrade` path. A one-time, operator-confirmed EURUSD diagnostic order is available through the authenticated dashboard flow; it reuses that same path and does not arm automatic strategy trading.
 
 This repository is not the originally proposed Next.js application. The current dashboard is a static site.
 
@@ -42,7 +42,7 @@ scripts/build.mjs               Static build
 mt5/FXBotBridge.mq5             MT5 EA
 server/bridge.py                Loopback telemetry/execution bridge
 server/risk_engine.py           Fail-closed candidate risk calculator
-supabase/functions/             Supabase Edge Functions
+supabase/functions/             Supabase Edge Functions (including demo diagnostics)
 supabase/migrations/            Database schema and RPC migrations
 docs/                           System, operations and troubleshooting docs
 .github/workflows/ci-deploy.yml CI/build/Cloudflare deployment
