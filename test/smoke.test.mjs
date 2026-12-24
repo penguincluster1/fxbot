@@ -165,6 +165,8 @@ test("offline backtest runner is authenticated, cost-gated and never executes or
   assert.match(html, /run-backtest-button/);
   assert.match(html, /backtest-results-rows/);
   assert.match(app, /functions\.invoke\("backtest-evaluate"/);
+  assert.match(app, /for\(const strategy_key of strategies\)/);
+  assert.match(runner, /requestedStrategy\?\[requestedStrategy\]:allowedStrategies/);
   assert.match(app, /loadBacktestEvaluations/);
   assert.match(runner, /auth\/v1\/user/);
   assert.match(runner, /costs_confirmed!==true/);
