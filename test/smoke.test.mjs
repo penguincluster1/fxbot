@@ -136,16 +136,16 @@ test("telemetry bridge exposes downstream HTTP validation details and handles ca
   assert.match(edge, /invalid_candle_open/);
 });
 
-test("backtest dashboard requires explicit costs and 600 M5 candles for expanding rolling folds", async () => {
+test("backtest dashboard requires explicit costs and three independent 5,000-candle windows", async () => {
   const html = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
   const app = await readFile(new URL("../public/app.js", import.meta.url), "utf8");
   const migration = await readFile(new URL("../supabase/migrations/202612060001_add_backtest_cost_profiles_and_coverage.sql", import.meta.url), "utf8");
   assert.match(html, /BACKTEST READINESS/);
   assert.match(html, /backtest-cost-form/);
   assert.match(html, /backtest-costs-confirmed/);
-  assert.match(html, /500 training \+ one 100-candle out-of-sample fold/);
-  assert.match(app, /count >= 600/);
-  assert.match(app, /View folds & trades/);
+  assert.match(html, /15,000 completed M5 candles/);
+  assert.match(app, /count >= 15000/);
+  assert.match(app, /View windows & trades/);
   assert.match(app, /market_candle_coverage/);
   assert.match(app, /backtest_cost_profiles/);
   assert.match(app, /costs_confirmed: \$\("backtest-costs-confirmed"\)\.checked/);
@@ -178,7 +178,7 @@ test("offline backtest runner is authenticated, cost-gated and never executes or
   assert.match(runner, /for\(let offset=0;offset<5000;offset\+=1000\)/);
   assert.match(runner, /if\(page\.length<1000\)break/);
   assert.match(runner, /candleRows\.reverse\(\)/);
-  assert.match(runner, /minimum_trades_oos_total:MIN_TRADES/);
+  assert.match(runner, /minimum_trades_per_window:MIN_TRADES/);
   assert.match(runner, /signals_detected:signalsDetected/);
   assert.match(runner, /skipped_minimum_lot:minimumLotSkips/);
   assert.match(runner, /ema_rsi_pullback_atr/);
@@ -194,8 +194,8 @@ test("offline backtest runner is authenticated, cost-gated and never executes or
   assert.match(runner, /const oosRun=runSegment\(bars\.slice\(MIN_TRAIN\),bars\.slice\(0,MIN_TRAIN\),name,cost,risk\)/);
   assert.match(runner, /MAX_SIGNAL_HISTORY = 250/);
   assert.match(runner, /const localStart=Math\.max\(0,i\+1-MAX_SIGNAL_HISTORY\)/);
-  assert.match(runner, /const firstFold=availableFoldCount-foldCount/);
-  assert.match(runner, /trades and equity are not reset at their boundaries/);
+  assert.match(runner, /Three non-overlapping 5,000-candle historical windows/);
+  assert.match(runner, /Equity resets between windows/);
   assert.match(runner, /historical spread \+ 0\.5 pip and slippage \+ 2 points per side/);
   assert.match(runner, /const pass=enough&&oos\.net_profit>0&&pfPass&&oos\.max_drawdown_pct<=risk\.max_drawdown_pct&&stressPass/);
   assert.doesNotMatch(runner, /WALK_FORWARD_FOLDS/);
