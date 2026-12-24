@@ -281,6 +281,7 @@ test("one-time demo diagnostics use the existing leased MT5 execution path witho
   const edge = await readFile(new URL("../supabase/functions/demo-diagnostic-order/index.ts", import.meta.url), "utf8");
   const migration = await readFile(new URL("../supabase/migrations/202612240002_secure_demo_diagnostic_order_rpc.sql", import.meta.url), "utf8");
   const claim = await readFile(new URL("../supabase/migrations/202612240001_demo_diagnostic_order_path.sql", import.meta.url), "utf8");
+  const lease = await readFile(new URL("../supabase/migrations/202612180001_demo_execution_command_leases.sql", import.meta.url), "utf8");
   assert.match(html, /DEMO EXECUTION DIAGNOSTIC/);
   assert.match(html, /real FBS-Demo market order/i);
   assert.match(html, /diagnostic-confirm/);
@@ -292,6 +293,7 @@ test("one-time demo diagnostics use the existing leased MT5 execution path witho
   assert.match(edge, /auth\/v1\/user/);
   assert.match(edge, /create_fxbot_demo_diagnostic_order/);
   assert.match(edge, /SUPABASE_SERVICE_ROLE_KEY/);
+  assert.match(edge, /FXBOT_USER_ID/);
   assert.match(migration, /revoke all .* from public,anon,authenticated/i);
   assert.match(migration, /to service_role/i);
   assert.match(migration, /authentication_required|user_required/);
@@ -301,6 +303,6 @@ test("one-time demo diagnostics use the existing leased MT5 execution path witho
   assert.match(claim, /o\.order_purpose='diagnostic'/);
   assert.match(claim, /v_mode='automatic' and v_auto_enabled=true/);
   assert.match(claim, /claim_token/);
-  assert.match(claim, /report_fxbot_demo_order/);
+  assert.match(lease, /report_fxbot_demo_order/);
   assert.match(app, /auto_trading_enabled: false, live_trading_enabled: false/);
 });
