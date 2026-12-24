@@ -3,6 +3,7 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 const SYMBOLS = ["EURUSD"];
 const MAX_SIGNAL_HISTORY = 250;
 const MIN_TRAIN = 500, MIN_TEST = 100, MIN_HISTORY = MIN_TRAIN + MIN_TEST, MIN_TRADES = 30;
+const WINDOW_SIZE = 5000, WINDOW_COUNT = 3, REQUIRED_BARS = WINDOW_SIZE * WINDOW_COUNT;
 const CORS = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, apikey, x-client-info, content-type", "Access-Control-Allow-Methods": "POST, OPTIONS" };
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), {
   status, headers: { ...CORS, "Content-Type": "application/json", "Cache-Control": "no-store" }
@@ -140,45 +141,75 @@ function summarizeTrades(trades:any[],capital:number) {
     max_drawdown_pct:dd,gross_profit:gp,gross_loss:gl,commission_paid:trades.reduce((s,t)=>s+t.commission,0),
     swap_net:trades.reduce((s,t)=>s+t.swap,0),trades};
 }
+function aggregateRuns(runs:any[],capital:number) {
+  const trades=runs.flatMap((r:any)=>r.trades||[]);
+  const grossProfit=runs.reduce((s:number,r:any)=>s+Number(r.gross_profit||0),0);
+  const grossLoss=runs.reduce((s:number,r:any)=>s+Number(r.gross_loss||0),0);
+  const netProfit=runs.reduce((s:number,r:any)=>s+Number(r.net_profit||0),0);
+  return {
+    trade_count:trades.length,
+    win_rate_pct:trades.length?trades.filter((t:any)=>Number(t.net_pnl)>0).length/trades.length*100:0,
+    net_profit:netProfit,
+    ending_equity:capital*runs.length+netProfit,
+    profit_factor:grossLoss>0?grossProfit/grossLoss:null,
+    expectancy_per_trade:trades.length?netProfit/trades.length:0,
+    max_drawdown_pct:runs.reduce((m:number,r:any)=>Math.max(m,Number(r.max_drawdown_pct||0)),0),
+    gross_profit:grossProfit,
+    gross_loss:grossLoss,
+    commission_paid:runs.reduce((s:number,r:any)=>s+Number(r.commission_paid||0),0),
+    swap_net:runs.reduce((s:number,r:any)=>s+Number(r.swap_net||0),0),
+    trades
+  };
+}
 function evaluate(bars:any[],name:string,cost:any,risk:any) {
-  const folds:any[]=[];
-  const availableFoldCount=Math.floor((bars.length-MIN_TRAIN)/MIN_TEST);
-  const foldCount=Math.min(4,availableFoldCount);
-  const firstFold=availableFoldCount-foldCount;
-  for(let fold=0;fold<foldCount;fold++){
-    const trainEnd=MIN_TRAIN+(firstFold+fold)*MIN_TEST, testEnd=trainEnd+MIN_TEST;
-    if(testEnd>bars.length)throw new Error("insufficient_history_for_rolling_walk_forward");
-    const train=bars.slice(trainEnd-MIN_TRAIN,trainEnd),test=bars.slice(trainEnd,testEnd);
-    const ins=runSegment(train,[],name,cost,risk),oos=runSegment(test,train,name,cost,risk);
-    folds.push({fold:fold+1,training:{from:train[0].candle_open,to:train[train.length-1].candle_open,candles:train.length,metrics:{...ins,trades:undefined}},
-      out_of_sample:{from:test[0].candle_open,to:test[test.length-1].candle_open,candles:test.length,metrics:{...oos,trades:undefined},trades:oos.trades}});
-  }
-  // Eligibility uses one contiguous OOS simulation so open trades and equity carry across
-  // the 100-candle diagnostic boundaries instead of being artificially closed/reset.
-  const oosRun=runSegment(bars.slice(MIN_TRAIN),bars.slice(0,MIN_TRAIN),name,cost,risk);
-  const oosTrades=oosRun.trades;
-  const oos={...oosRun,trades:undefined};
-  // Cost robustness: add 0.5 pip to every historical spread and 2 points/side slippage.
+  if(bars.length!==REQUIRED_BARS)throw new Error("three_complete_research_windows_required");
+  const windowResults:any[]=[],oosRuns:any[]=[],stressRuns:any[]=[],trainRuns:any[]=[];
   const stressCost={...cost,slippage_points_per_side:cost.slippage_points_per_side+2};
-  const stressBars=bars.slice(MIN_TRAIN).map((b:any)=>({...b,spread_points:b.spread_points+5}));
-  const stressRun=runSegment(stressBars,bars.slice(0,MIN_TRAIN),name,stressCost,risk);
-  const stress={...stressRun,trades:undefined};
-  const diagnostics=folds.reduce((sum,f)=>({signals_detected:sum.signals_detected+f.out_of_sample.metrics.diagnostics.signals_detected,skipped_minimum_lot:sum.skipped_minimum_lot+f.out_of_sample.metrics.diagnostics.skipped_minimum_lot}),{signals_detected:0,skipped_minimum_lot:0});
-  const enough=oos.trade_count>=MIN_TRADES;
-  const pfPass=oos.profit_factor===null?oos.gross_profit>0:oos.profit_factor>1;
-  const stressEnough=stress.trade_count>=MIN_TRADES;
-  const stressPfPass=stress.profit_factor===null?stress.gross_profit>0:stress.profit_factor>1;
-  const stressPass=stressEnough&&stress.net_profit>0&&stressPfPass&&stress.max_drawdown_pct<=risk.max_drawdown_pct;
-  const pass=enough&&oos.net_profit>0&&pfPass&&oos.max_drawdown_pct<=risk.max_drawdown_pct&&stressPass;
-  return {status:!enough?"insufficient_trade_sample":pass?"eligible_for_demo_forward_test":"not_validated",
+  for(let index=0;index<WINDOW_COUNT;index++){
+    const windowBars=bars.slice(index*WINDOW_SIZE,(index+1)*WINDOW_SIZE);
+    const train=windowBars.slice(0,MIN_TRAIN),test=windowBars.slice(MIN_TRAIN);
+    const trainingRun=runSegment(train,[],name,cost,risk);
+    const oosRun=runSegment(test,train,name,cost,risk);
+    const stressBars=test.map((b:any)=>({...b,spread_points:b.spread_points+5}));
+    const stressRun=runSegment(stressBars,train,name,stressCost,risk);
+    trainRuns.push(trainingRun);oosRuns.push(oosRun);stressRuns.push(stressRun);
+    const oosMetrics={...oosRun,trades:undefined};
+    const stressMetrics={...stressRun,trades:undefined};
+    windowResults.push({
+      window:index+1,
+      training:{from:train[0].candle_open,to:train[train.length-1].candle_open,candles:train.length,metrics:{...trainingRun,trades:undefined}},
+      out_of_sample:{from:test[0].candle_open,to:test[test.length-1].candle_open,candles:test.length,metrics:oosMetrics},
+      cost_sensitivity:{metrics:stressMetrics}
+    });
+  }
+  const oos=aggregateRuns(oosRuns,risk.capital);
+  const stress=aggregateRuns(stressRuns,risk.capital);
+  const windowPass=(o:any)=>o.trade_count>=MIN_TRADES&&o.net_profit>0&&o.profit_factor!==null&&o.profit_factor>1&&o.max_drawdown_pct<=risk.max_drawdown_pct;
+  const oosPass=oosRuns.every(windowPass);
+  const stressPass=stressRuns.every(windowPass);
+  const enough=oosRuns.every((r:any)=>r.trade_count>=MIN_TRADES)&&stressRuns.every((r:any)=>r.trade_count>=MIN_TRADES);
+  const pass=oosPass&&stressPass;
+  const diagnostics=oosRuns.reduce((sum:any,r:any)=>({
+    signals_detected:sum.signals_detected+Number(r.diagnostics?.signals_detected||0),
+    skipped_minimum_lot:sum.skipped_minimum_lot+Number(r.diagnostics?.skipped_minimum_lot||0)
+  }),{signals_detected:0,skipped_minimum_lot:0});
+  return {
+    status:!enough?"insufficient_trade_sample":pass?"eligible_for_demo_forward_test":"not_validated",
     execution_enabled:false,strategy_ranked:false,diagnostics,
-    walk_forward_method:`Fixed-rule strategy; eligibility is measured on one contiguous OOS run after a 500-candle warm-up. The ${foldCount} 100-candle fold slices are diagnostic only; trades and equity are not reset at their boundaries.`,
-    cost_sensitivity:{scenario:"historical spread + 0.5 pip and slippage + 2 points per side",metrics:stress,passed:stressPass},
-    validation_rules:{folds:foldCount,minimum_train_candles:MIN_TRAIN,minimum_oos_candles_per_fold:MIN_TEST,
-      minimum_trades_oos_total:MIN_TRADES,
-      oos_net_profit_positive:true,oos_profit_factor_above:1,oos_drawdown_limit_pct:risk.max_drawdown_pct},
-    train:{candles:MIN_TRAIN,folds:folds.map(f=>({fold:f.fold,...f.training}))},out_of_sample:{candles:bars.length-MIN_TRAIN,metrics:oos,trades:oosTrades},
-    folds};
+    walk_forward_method:"Three non-overlapping 5,000-candle historical windows. Each window uses its first 500 completed M5 candles as warm-up and evaluates the following 4,500 candles out of sample. Equity resets between windows. Eligibility requires every window to pass independently under historical and stressed costs.",
+    cost_sensitivity:{scenario:"Each window: historical spread + 0.5 pip and slippage + 2 points per side",metrics:stress,passed:stressPass},
+    validation_rules:{
+      windows:WINDOW_COUNT,candles_per_window:WINDOW_SIZE,minimum_train_candles:MIN_TRAIN,
+      out_of_sample_candles_per_window:WINDOW_SIZE-MIN_TRAIN,
+      minimum_trades_per_window:MIN_TRADES,
+      every_window_must_pass:true,oos_net_profit_positive:true,oos_profit_factor_above:1,
+      oos_drawdown_limit_pct:risk.max_drawdown_pct,stress_must_pass_every_window:true
+    },
+    train:{candles:MIN_TRAIN,windows:trainRuns.map((r:any,i:number)=>({window:i+1,metrics:{...r,trades:undefined}}))},
+    out_of_sample:{candles:(WINDOW_SIZE-MIN_TRAIN)*WINDOW_COUNT,metrics:oos,trades:oos.trades},
+    windows:windowResults,
+    folds:windowResults.map((w:any)=>({fold:w.window,training:w.training,out_of_sample:w.out_of_sample}))
+  };
 }
 async function rest(path:string,service:string,method="GET",body?:unknown) {
   const base=Deno.env.get("SUPABASE_URL")!;
@@ -225,13 +256,13 @@ Deno.serve(async(req:Request)=>{
       max_drawdown_pct:num(setting.daily_loss_limit_pct??4,"max_drawdown",Number.MIN_VALUE)};
     const candleRows:any[]=[];
     // PostgREST may cap each response at 1,000 rows; page explicitly to obtain the full 5,000-bar test window.
-    for(let offset=0;offset<5000;offset+=1000){
+    for(let offset=0;offset<REQUIRED_BARS;offset+=1000){
       const page=await rest("market_candles?user_id=eq."+user.id+"&symbol=eq."+symbol+"&timeframe=eq.M5&select=candle_open,open,high,low,close,tick_volume,spread_points&order=candle_open.desc&limit=1000&offset="+offset,service);
       candleRows.push(...page);
       if(page.length<1000)break;
     }
-    if(candleRows.length<MIN_HISTORY)return json({error:"insufficient_history",symbol,candles:candleRows.length,required:MIN_HISTORY},409);
-    candleRows.reverse(); // Query newest-first so the rolling 5,000-candle window advances as new data arrives.
+    if(candleRows.length<REQUIRED_BARS)return json({error:"insufficient_history",symbol,candles:candleRows.length,required:REQUIRED_BARS},409);
+    candleRows.reverse(); // Query newest-first, then evaluate three complete historical windows.
     const bars=candleRows.map((b:any)=>({...b,open:num(b.open,"open",Number.MIN_VALUE),high:num(b.high,"high",Number.MIN_VALUE),
       low:num(b.low,"low",Number.MIN_VALUE),close:num(b.close,"close",Number.MIN_VALUE),spread_points:num(b.spread_points,"spread",0)}));
     for(let i=1;i<bars.length;i++)if(Date.parse(bars[i].candle_open)<=Date.parse(bars[i-1].candle_open))throw new Error("candles_not_chronological");
