@@ -273,3 +273,34 @@ test("demo execution command queue is leased, risk-gated and disabled until auto
   assert.match(endpoint, /verified_fbs_demo_identity_required/);
   assert.match(telemetry, /equity_snapshots/);
 });
+
+
+test("one-time demo diagnostics use the existing leased MT5 execution path without arming automatic trading", async () => {
+  const html = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
+  const app = await readFile(new URL("../public/app.js", import.meta.url), "utf8");
+  const edge = await readFile(new URL("../supabase/functions/demo-diagnostic-order/index.ts", import.meta.url), "utf8");
+  const migration = await readFile(new URL("../supabase/migrations/202612240002_secure_demo_diagnostic_order_rpc.sql", import.meta.url), "utf8");
+  const claim = await readFile(new URL("../supabase/migrations/202612240001_demo_diagnostic_order_path.sql", import.meta.url), "utf8");
+  assert.match(html, /DEMO EXECUTION DIAGNOSTIC/);
+  assert.match(html, /real FBS-Demo market order/i);
+  assert.match(html, /diagnostic-confirm/);
+  assert.match(html, /diagnostic-stop-pips/);
+  assert.match(html, /diagnostic-target-pips/);
+  assert.match(app, /functions\.invoke\("demo-diagnostic-order"/);
+  assert.match(app, /loadDemoOrderHistory/);
+  assert.match(app, /No order will be queued automatically/);
+  assert.match(edge, /auth\/v1\/user/);
+  assert.match(edge, /create_fxbot_demo_diagnostic_order/);
+  assert.match(edge, /SUPABASE_SERVICE_ROLE_KEY/);
+  assert.match(migration, /revoke all .* from public,anon,authenticated/i);
+  assert.match(migration, /to service_role/i);
+  assert.match(migration, /authentication_required|user_required/);
+  assert.match(migration, /minimum_lot_exceeds_risk_budget/);
+  assert.match(migration, /daily_loss_limit_reached/);
+  assert.match(migration, /FBS-Demo/);
+  assert.match(claim, /o\.order_purpose='diagnostic'/);
+  assert.match(claim, /v_mode='automatic' and v_auto_enabled=true/);
+  assert.match(claim, /claim_token/);
+  assert.match(claim, /report_fxbot_demo_order/);
+  assert.match(app, /auto_trading_enabled: false, live_trading_enabled: false/);
+});
