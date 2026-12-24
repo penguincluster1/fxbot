@@ -557,7 +557,7 @@ async function loadBacktestEvaluations(userId) {
     for(const value of values){const td=document.createElement("td");td.textContent=String(value);tr.append(td);}
     const detailCell=document.createElement("td");
     const details=document.createElement("details");
-    const summary=document.createElement("summary");summary.textContent="View folds & trades";details.append(summary);
+    const summary=document.createElement("summary");summary.textContent="View windows & trades";details.append(summary);
     const method=document.createElement("p");method.textContent=item.metrics?.walk_forward_method || "Legacy single 70/30 split";details.append(method);
     const diagnostic=item.metrics?.diagnostics || {};
     const diagnosticLine=document.createElement("p");
@@ -567,7 +567,7 @@ async function loadBacktestEvaluations(userId) {
     if(folds.length){
       const foldTable=document.createElement("table");
       const foldHead=document.createElement("tr");
-      for(const label of ["Fold","OOS window","Trades","Net (USD)","Drawdown"]){const th=document.createElement("th");th.textContent=label;foldHead.append(th);}
+      for(const label of ["Window","OOS window","Trades","Net (USD)","Drawdown"]){const th=document.createElement("th");th.textContent=label;foldHead.append(th);}
       foldTable.append(foldHead);
       for(const fold of folds){
         const row=document.createElement("tr"),fm=fold.out_of_sample?.metrics||{};
