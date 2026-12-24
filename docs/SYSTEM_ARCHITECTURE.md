@@ -43,6 +43,7 @@ Supabase provides authentication, Postgres storage, access policies and Edge Fun
 - `strategy-review`: evaluates the latest completed EURUSD M5 bars against the research rules and returns candidate/no-trigger/filter results. It does not create orders.
 - `backtest-evaluate`: runs offline walk-forward research, records strategy evaluations and does not place orders.
 - `mt5-execution`: authenticates the bridge, may create a demo order from a qualifying strategy candidate, and serves/report commands through the database lease/report functions.
+- `demo-diagnostic-order`: authenticates a signed-in dashboard user and creates a one-time, risk-sized diagnostic order through the service-role-only SQL function.
 
 The service-role key is used only by server-side functions. Execution RPC functions are revoked from public/anonymous/authenticated roles and granted to `service_role`.
 
