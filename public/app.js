@@ -12,6 +12,7 @@ const settingsMessage = $("settings-message");
 let telemetryTimer = null;
 let marketTimer = null;
 let candleTimer = null;
+let orderTimer = null;
 let backtestProfiles = new Map();
 let affordabilityContext = null;
 
@@ -77,6 +78,8 @@ function showSession(session) {
     telemetryTimer = null;
     marketTimer = null;
     candleTimer = null;
+    if (orderTimer) clearInterval(orderTimer);
+    orderTimer = null;
   }
 }
 
@@ -103,6 +106,112 @@ async function loadSettings(userId) {
   $("starting-currency").value = data.starting_balance_currency || "USD";
   updateAllocationDisplay();
   await Promise.allSettled([loadBacktestCostEditor(userId), loadBacktestReadiness(userId), loadBacktestEvaluations(userId)]);
+}
+
+function diagnosticReasonText(result) {
+  const messages = {
+    authentication_required: "Sign in again before creating an order.",
+    invalid_diagnostic_parameters: "Use a stop between 2–50 pips and a target between 2–100 pips.",
+    verified_fbs_demo_usd_account_required: "A fresh connected FBS-Demo account in USD is required. No order was created.",
+    max_open_positions_reached: "Your maximum open-position limit has been reached.",
+    unresolved_order_exists: "An order is already queued, claimed or submitted. Reconcile it before creating another.",
+    daily_equity_baseline_unavailable: "Today's starting equity snapshot is missing. Wait for the MT5 heartbeat/equity feed.",
+    daily_loss_limit_reached: "The configured daily loss lockout has been reached.",
+    fresh_tradeable_eurusd_quote_required: "A fresh EURUSD quote with valid broker specifications and acceptable spread is required.",
+    stop_distance_below_broker_minimum: "The stop distance is below the broker's minimum stop level. Increase the stop distance.",
+    invalid_risk_calculation: "The broker risk calculation is unavailable. No order was created.",
+    minimum_lot_exceeds_risk_budget: "The broker minimum lot exceeds your saved risk budget. Increase neither the lot nor the risk limit; adjust the stop distance or allocation only if appropriate.",
+    risk_or_margin_budget_exceeded: "The order exceeds the saved risk or allocation margin cap."
+  };
+  let text = messages[result?.reason] || ("Order not queued: " + String(result?.reason || "unknown_block"));
+  if (result?.reason === "minimum_lot_exceeds_risk_budget") {
+    text += " Minimum-lot estimated risk: $" + Number(result.minimum_lot_risk_usd || 0).toFixed(2) +
+      "; current budget: $" + Number(result.risk_budget_usd || 0).toFixed(2) + ".";
+  }
+  return text;
+}
+
+async function loadDemoOrderHistory(userId) {
+  const body = $("demo-order-rows");
+  if (!body) return;
+  const { data, error } = await supabase.from("trade_orders")
+    .select("created_at,order_purpose,side,volume,status,broker_ticket,error_message,client_order_id")
+    .eq("user_id", userId)
+    .order("created_at", { ascending: false })
+    .limit(10);
+  if (error) {
+    $("demo-order-status").textContent = "Order history unavailable";
+    body.replaceChildren();
+    const tr=document.createElement("tr"),td=document.createElement("td");
+    td.colSpan=5;td.textContent="Could not load order history.";tr.append(td);body.append(tr);
+    return;
+  }
+  body.replaceChildren();
+  if (!data?.length) {
+    $("demo-order-status").textContent = "No order queued";
+    const tr=document.createElement("tr"),td=document.createElement("td");
+    td.colSpan=5;td.textContent="No demo orders recorded yet.";tr.append(td);body.append(tr);
+    return;
+  }
+  const active = data.some(x => ["queued","claimed","submitted"].includes(x.status));
+  $("demo-order-status").textContent = active ? "Execution pending / active" : data[0].status.replaceAll("_"," ");
+  for (const item of data) {
+    const tr=document.createElement("tr");
+    const purpose=item.order_purpose==="diagnostic"?"Manual diagnostic":"Strategy";
+    const status=String(item.status||"unknown").replaceAll("_"," ");
+    const detail=item.broker_ticket ? "Ticket "+item.broker_ticket : (item.error_message||item.client_order_id||"—");
+    const values=[
+      item.created_at ? new Date(item.created_at).toLocaleString() : "—",
+      purpose,
+      String(item.side||"").toUpperCase()+" / "+Number(item.volume||0).toFixed(2),
+      status,
+      detail
+    ];
+    for(const value of values){const td=document.createElement("td");td.textContent=String(value);tr.append(td);}
+    body.append(tr);
+  }
+}
+
+async function queueDemoDiagnosticOrder(event) {
+  event.preventDefault();
+  const note=$("demo-diagnostic-message"),button=$("queue-demo-diagnostic");
+  if (!$("diagnostic-confirm").checked) {
+    return message(note,"Tick the confirmation only if you intend to submit one real FBS-Demo market order.","error");
+  }
+  const side=$("diagnostic-side").value;
+  const stop=Number($("diagnostic-stop-pips").value);
+  const target=Number($("diagnostic-target-pips").value);
+  if (!["buy","sell"].includes(side) || !(stop>=2&&stop<=50) || !(target>=2&&target<=100)) {
+    return message(note,"Enter a valid side, stop distance and target distance.","error");
+  }
+  const {data:{user}}=await supabase.auth.getUser();
+  if(!user) return message(note,"Please sign in again.","error");
+  button.disabled=true;
+  message(note,"Checking your FBS-Demo account, quote, daily loss, lot size and risk budget…");
+  try {
+    const {data,error}=await supabase.rpc("create_fxbot_demo_diagnostic_order",{
+      p_side:side,p_stop_pips:stop,p_target_pips:target
+    });
+    if(error) throw error;
+    if(!data?.queued) {
+      message(note,diagnosticReasonText(data),"error");
+    } else {
+      message(note,
+        "Queued for FBS-Demo · "+side.toUpperCase()+" "+Number(data.volume).toFixed(2)+
+        " lots · estimated risk $"+Number(data.risk_usd).toFixed(2)+
+        " of $"+Number(data.risk_budget_usd).toFixed(2)+
+        " · SL "+Number(data.stop_loss).toFixed(5)+
+        " · TP "+Number(data.take_profit).toFixed(5)+
+        ". Waiting for the MT5 EA to claim and report it; this is not yet a fill.",
+        "success");
+      $("diagnostic-confirm").checked=false;
+    }
+    await loadDemoOrderHistory(user.id);
+  } catch(error) {
+    message(note,"Order was not confirmed as queued: "+(error?.message||"backend request failed"),"error");
+  } finally {
+    button.disabled=false;
+  }
 }
 
 async function loadBrokerTelemetry(userId) {
@@ -622,10 +731,15 @@ function startMarketPolling(userId) {
 
 function startTelemetryPolling(userId) {
   if (telemetryTimer) clearInterval(telemetryTimer);
+  if (orderTimer) clearInterval(orderTimer);
   loadBrokerTelemetry(userId).catch((e) => console.error("Broker telemetry load failed", e));
+  loadDemoOrderHistory(userId).catch((e) => console.error("Demo order history load failed", e));
   telemetryTimer = setInterval(() => {
     loadBrokerTelemetry(userId).catch((e) => console.error("Broker telemetry refresh failed", e));
   }, 15000);
+  orderTimer = setInterval(() => {
+    loadDemoOrderHistory(userId).catch((e) => console.error("Demo order history refresh failed", e));
+  }, 5000);
   startMarketPolling(userId);
 }
 
@@ -679,6 +793,8 @@ $("backtest-symbol").addEventListener("change", async () => {
   const {data:{user}}=await supabase.auth.getUser();
   if(user){try{await loadBacktestCostEditor(user.id);await loadBacktestReadiness(user.id);}catch(e){message($("backtest-cost-message"),e.message,"error");}}
 });
+
+$("demo-diagnostic-form").addEventListener("submit", queueDemoDiagnosticOrder);
 
 $("settings-form").addEventListener("submit", async (event) => {
   event.preventDefault();
