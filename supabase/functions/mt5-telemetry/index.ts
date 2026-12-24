@@ -59,9 +59,9 @@ Deno.serve(async(req:Request)=>{
     const supported=new Set(["EURUSD","GBPUSD","USDJPY","USDCHF","AUDUSD","NZDUSD","USDCAD","USDCNH","USDSEK"]);
     const rows=[];
     for(const d of p.deals){
-      const ticket=String(d?.deal_ticket??""), order=String(d?.order_ticket??"");
+      const ticket=String(d?.deal_ticket??""), order=String(d?.order_ticket??""), positionId=String(d?.position_identifier??"");
       const nums=["volume","price","profit","commission","swap","fee","deal_time"];
-      if(!d||!/^\d{1,20}$/.test(ticket)||(order!==""&&!/^\d{1,20}$/.test(order))||
+      if(!d||!/^\d{1,20}$/.test(ticket)||(order!==""&&!/^\d{1,20}$/.test(order))||(positionId!==""&&!/^\d{1,20}$/.test(positionId))||
         typeof d.symbol!=="string"||!supported.has(d.symbol)||
         !["buy","sell"].includes(d.deal_type)||
         !["in","out","inout","out_by","unknown"].includes(d.entry_type)||
@@ -69,7 +69,7 @@ Deno.serve(async(req:Request)=>{
       if(Number(d.volume)<=0||Number(d.price)<=0||Number(d.deal_time)<=0||Number(d.deal_time)>Date.now()/1000+300)
         return json(400,{error:"invalid_deal_values"});
       rows.push({user_id:userId,broker:"FBS",platform:"MT5",broker_server:"FBS-Demo",account_login:login,
-        deal_ticket:ticket,order_ticket:order||null,symbol:d.symbol,deal_type:d.deal_type,entry_type:d.entry_type,
+        deal_ticket:ticket,order_ticket:order||null,position_identifier:positionId||null,symbol:d.symbol,deal_type:d.deal_type,entry_type:d.entry_type,
         volume:Number(d.volume),price:Number(d.price),profit:Number(d.profit),commission:Number(d.commission),
         swap:Number(d.swap),fee:Number(d.fee),account_currency:currency,
         deal_time:new Date(Number(d.deal_time)*1000).toISOString(),observed_at:new Date().toISOString()});
