@@ -455,23 +455,25 @@ function renderMinimumLotAffordability() {
 async function loadBacktestReadiness(userId) {
   const body = $("backtest-readiness-rows");
   if (!body) return;
-  const [coverageResult, profilesResult] = await Promise.all([
-    supabase.from("market_candle_coverage")
-      .select("symbol,candle_count,oldest_candle,newest_candle")
-      .eq("user_id", userId).eq("timeframe", "M5"),
+  const symbols = ["EURUSD"];
+  const [coverageResults, profilesResult] = await Promise.all([
+    Promise.all(symbols.map(symbol => supabase.from("market_candles")
+      .select("candle_open", { count: "exact", head: true })
+      .eq("user_id", userId).eq("symbol", symbol).eq("timeframe", "M5"))),
     supabase.from("backtest_cost_profiles")
       .select("symbol,costs_confirmed").eq("user_id", userId)
   ]);
   body.replaceChildren();
-  if (coverageResult.error || profilesResult.error) {
+  const failedCoverage = coverageResults.some(result => result.error);
+  if (failedCoverage || profilesResult.error) {
     $("backtest-readiness-status").textContent = "Readiness unavailable";
     const tr=document.createElement("tr"), td=document.createElement("td");
-    td.colSpan=4; td.textContent="Could not read candle coverage or cost profiles."; tr.append(td); body.append(tr);
+    td.colSpan=4; td.textContent="Could not read candle coverage or cost profiles. Retry shortly; existing saved evaluations are unaffected."; tr.append(td); body.append(tr);
+    $("run-backtest-button").disabled = true;
     return;
   }
   backtestProfiles = new Map((profilesResult.data || []).map(x => [x.symbol, x]));
-  const coverage = new Map((coverageResult.data || []).map(x => [x.symbol, Number(x.candle_count)]));
-  const symbols = ["EURUSD"];
+  const coverage = new Map(symbols.map((symbol, i) => [symbol, Number(coverageResults[i].count || 0)]));
   let ready = 0;
   for (const symbol of symbols) {
     const count = coverage.get(symbol) || 0;
@@ -493,7 +495,6 @@ async function loadBacktestReadiness(userId) {
   const selectedCount=coverage.get(selected)||0;
   $("run-backtest-button").disabled=!(selectedCount>=15000 && backtestProfiles.get(selected)?.costs_confirmed===true);
 }
-
 
 
 async function runStrategyReview() {
