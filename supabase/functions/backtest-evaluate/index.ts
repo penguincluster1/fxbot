@@ -137,28 +137,41 @@ function summarizeTrades(trades:any[],capital:number) {
     swap_net:trades.reduce((s,t)=>s+t.swap,0),trades};
 }
 function evaluate(bars:any[],name:string,cost:any,risk:any) {
-  const folds:any[]=[],allOos:any[]=[];
+  const folds:any[]=[];
   const foldCount=Math.floor((bars.length-MIN_TRAIN)/MIN_TEST);
   for(let fold=0;fold<foldCount;fold++){
     const trainEnd=MIN_TRAIN+fold*MIN_TEST, testEnd=trainEnd+MIN_TEST;
     if(testEnd>bars.length)throw new Error("insufficient_history_for_rolling_walk_forward");
     const train=bars.slice(trainEnd-MIN_TRAIN,trainEnd),test=bars.slice(trainEnd,testEnd);
     const ins=runSegment(train,[],name,cost,risk),oos=runSegment(test,train,name,cost,risk);
-    allOos.push(...oos.trades);
     folds.push({fold:fold+1,training:{from:train[0].candle_open,to:train[train.length-1].candle_open,candles:train.length,metrics:{...ins,trades:undefined}},
       out_of_sample:{from:test[0].candle_open,to:test[test.length-1].candle_open,candles:test.length,metrics:{...oos,trades:undefined},trades:oos.trades}});
   }
-  const oos=summarizeTrades(allOos,risk.capital);
+  // Eligibility uses one contiguous OOS simulation so open trades and equity carry across
+  // the 100-candle diagnostic boundaries instead of being artificially closed/reset.
+  const oosRun=runSegment(bars.slice(MIN_TRAIN),bars.slice(0,MIN_TRAIN),name,cost,risk);
+  const oosTrades=oosRun.trades;
+  const oos={...oosRun,trades:undefined};
+  // Cost robustness: add 0.5 pip to every historical spread and 2 points/side slippage.
+  const stressCost={...cost,slippage_points_per_side:cost.slippage_points_per_side+2};
+  const stressBars=bars.slice(MIN_TRAIN).map((b:any)=>({...b,spread_points:b.spread_points+5}));
+  const stressRun=runSegment(stressBars,bars.slice(0,MIN_TRAIN),name,stressCost,risk);
+  const stress={...stressRun,trades:undefined};
   const diagnostics=folds.reduce((sum,f)=>({signals_detected:sum.signals_detected+f.out_of_sample.metrics.diagnostics.signals_detected,skipped_minimum_lot:sum.skipped_minimum_lot+f.out_of_sample.metrics.diagnostics.skipped_minimum_lot}),{signals_detected:0,skipped_minimum_lot:0});
   const enough=oos.trade_count>=MIN_TRADES;
   const pfPass=oos.profit_factor===null?oos.gross_profit>0:oos.profit_factor>1;
-  const pass=enough&&oos.net_profit>0&&pfPass&&oos.max_drawdown_pct<=risk.max_drawdown_pct;
+  const stressEnough=stress.trade_count>=MIN_TRADES;
+  const stressPfPass=stress.profit_factor===null?stress.gross_profit>0:stress.profit_factor>1;
+  const stressPass=stressEnough&&stress.net_profit>0&&stressPfPass&&stress.max_drawdown_pct<=risk.max_drawdown_pct;
+  const pass=enough&&oos.net_profit>0&&pfPass&&oos.max_drawdown_pct<=risk.max_drawdown_pct&&stressPass;
   return {status:!enough?"insufficient_trade_sample":pass?"eligible_for_demo_forward_test":"not_validated",
-    execution_enabled:false,strategy_ranked:false,diagnostics,walk_forward_method:`${foldCount} non-overlapping 100-candle OOS folds across the latest available history; each fold uses the immediately preceding 500 candles for training`,
+    execution_enabled:false,strategy_ranked:false,diagnostics,
+    walk_forward_method:`Fixed-rule strategy; eligibility is measured on one contiguous OOS run after a 500-candle warm-up. The ${foldCount} 100-candle fold slices are diagnostic only; trades and equity are not reset at their boundaries.`,
+    cost_sensitivity:{scenario:"historical spread + 0.5 pip and slippage + 2 points per side",metrics:stress,passed:stressPass},
     validation_rules:{folds:foldCount,minimum_train_candles:MIN_TRAIN,minimum_oos_candles_per_fold:MIN_TEST,
       minimum_trades_oos_total:MIN_TRADES,
       oos_net_profit_positive:true,oos_profit_factor_above:1,oos_drawdown_limit_pct:risk.max_drawdown_pct},
-    train:{candles:MIN_TRAIN,folds:folds.map(f=>({fold:f.fold,...f.training}))},out_of_sample:{candles:MIN_TEST*foldCount,metrics:oos},
+    train:{candles:MIN_TRAIN,folds:folds.map(f=>({fold:f.fold,...f.training}))},out_of_sample:{candles:MIN_TEST*foldCount,metrics:oos,trades:oosTrades},
     folds};
 }
 async function rest(path:string,service:string,method="GET",body?:unknown) {
