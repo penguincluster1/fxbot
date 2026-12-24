@@ -422,7 +422,7 @@ async function loadBacktestEvaluations(userId) {
       }
       details.append(foldTable);
     }
-    const trades=m.trades || [];
+    const trades=item.metrics?.out_of_sample?.trades || m.trades || [];
     const tradeLabel=document.createElement("p");tradeLabel.textContent="Out-of-sample trade log ("+trades.length+" trades)";details.append(tradeLabel);
     if(trades.length){
       const tradeTable=document.createElement("table"),thead=document.createElement("tr");
