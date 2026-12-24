@@ -30,3 +30,6 @@ Capture timestamps and redacted identifiers for:
 6. Broker History/Deals and current positions to establish whether the broker accepted or filled the request.
 
 Do not post account login numbers, access tokens, passwords or service-role keys in public issues.
+
+
+| Closed trade missing from dashboard / position stays open in FXBot | Deal history is ingested only as passive observations; entry and exit order tickets may differ and position ID is not yet persisted/reconciled | Check `trade_execution_observations` for entry and exit deals, compare broker History, and use MT5 position identifier for reconciliation. Do not mark a position closed by guessing from a balance change. |
