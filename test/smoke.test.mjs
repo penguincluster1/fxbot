@@ -171,7 +171,7 @@ test("offline backtest runner is authenticated, cost-gated and never executes or
   assert.match(runner, /insufficient_history/);
   assert.match(runner, /execution_enabled:false/);
   assert.match(runner, /strategy_ranked:false/);
-  assert.match(runner, /foldCount=Math\.floor\(\(bars\.length-MIN_TRAIN\)\/MIN_TEST\)/);
+  assert.match(runner, /foldCount=Math\.min\(4,availableFoldCount\)/);
   assert.match(runner, /MIN_HISTORY = MIN_TRAIN \+ MIN_TEST/);
   assert.match(runner, /trades:oos\.trades/);
   assert.match(runner, /order=candle_open\.desc&limit=1000&offset=/);
@@ -190,8 +190,11 @@ test("offline backtest runner is authenticated, cost-gated and never executes or
   assert.match(runner, /diagnostics,\s*walk_forward_method/);
   assert.match(app, /Signal diagnostics:/);
   assert.match(app, /skipped because the minimum lot exceeded the risk budget/);
-  assert.match(runner, /out_of_sample:\{candles:MIN_TEST\*foldCount,metrics:oos,trades:oosTrades\}/);
+  assert.match(runner, /out_of_sample:\{candles:bars\.length-MIN_TRAIN,metrics:oos,trades:oosTrades\}/);
   assert.match(runner, /const oosRun=runSegment\(bars\.slice\(MIN_TRAIN\),bars\.slice\(0,MIN_TRAIN\),name,cost,risk\)/);
+  assert.match(runner, /MAX_SIGNAL_HISTORY = 250/);
+  assert.match(runner, /const localStart=Math\.max\(0,i\+1-MAX_SIGNAL_HISTORY\)/);
+  assert.match(runner, /const firstFold=availableFoldCount-foldCount/);
   assert.match(runner, /trades and equity are not reset at their boundaries/);
   assert.match(runner, /historical spread \+ 0\.5 pip and slippage \+ 2 points per side/);
   assert.match(runner, /const pass=enough&&oos\.net_profit>0&&pfPass&&oos\.max_drawdown_pct<=risk\.max_drawdown_pct&&stressPass/);
