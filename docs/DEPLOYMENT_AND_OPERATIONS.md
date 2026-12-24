@@ -61,3 +61,14 @@ The bridge should not be exposed to the public internet. MT5 WebRequest allowlis
 - Do not manually requeue an expired claim until broker state has been reconciled.
 - Never enable live trading.
 - Before any code change, inspect the existing source and migrations and extend the existing path rather than creating a duplicate system.
+
+
+## Closed-trade performance reporting deployment
+
+The position identifier reporting change is split across:
+- MT5 EA source: `mt5/FXBotBridge.mq5` sends `DEAL_POSITION_ID` on each demo deal.
+- Supabase migration: `202612240001_trade_performance_reconciliation.sql` adds the nullable position identifier and the RLS-respecting `fxbot_trade_performance` view.
+- Supabase Edge Function: `mt5-telemetry` accepts and upserts the optional position identifier.
+- Dashboard: a Trade performance panel queries the view and refreshes every 30 seconds.
+
+The GitHub Actions workflow tests/builds and deploys application changes from `main`. The EA is not built by that web workflow: compile the updated EA in MetaEditor, then attach/reload it on the FBS-Demo terminal. The current telemetry Edge Function deployment remains authenticated by its existing ingest-token check (`verify_jwt=false`); do not remove that check or expose the ingest token.
