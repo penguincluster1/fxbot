@@ -67,3 +67,10 @@ Accepts only the recognized execution result statuses and requires a matching un
 - Keep dashboard, Edge Function, SQL RPC and EA contracts aligned in one implementation change.
 - Document any new columns/statuses/RPCs here and add tests for security, idempotency and state transitions.
 - Do not modify production schema manually without a corresponding migration in the repository.
+
+
+## Broker deal observations and closed-trade reconciliation
+
+`trade_execution_observations` stores passive MT5 deal-history facts, including deal ticket, order ticket, entry/exit type, volume, price, profit, commission, swap, fee, account currency and broker deal time. It is not itself the dashboard's closed-trade ledger.
+
+MT5 may assign a different order ticket to the closing deal than to the opening deal (for example, a stop-loss exit). Reconciliation must use MT5 `DEAL_POSITION_ID` (persisted as a dedicated position identifier) to group entry and exit deals. Net realised result is the sum of profit, commission, swap and fee across the position's deals. Reconciliation must be idempotent by broker/account/deal ticket and must never fabricate a close from account balance changes alone.
