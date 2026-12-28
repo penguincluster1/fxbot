@@ -81,3 +81,12 @@ MT5 may assign a different order ticket to the closing deal than to the opening 
 Migration `202612240001_trade_performance_reconciliation.sql` adds nullable `position_identifier` to `trade_execution_observations`, indexes it, and creates `fxbot_trade_performance` with `security_invoker=true`. The view groups deals by user/account/position identifier and computes weighted entry/exit prices and net realised P/L (profit + commission + swap + fee). RLS on the source observations table continues to scope authenticated reads by `user_id`.
 
 A null position identifier means the observation predates the updated EA payload; do not infer the association from order tickets. The EA resends recent deal history and the telemetry upsert fills the identifier on subsequent batches. Partial exits and INOUT reversals have explicit non-closed/review statuses.
+
+
+## Experimental demo forward trading
+
+- `bot_settings.experimental_demo_enabled`: explicit, default-off separate arming switch.
+- `fxbot_experiment_reviews`: one assessment per user/completed M5 candle; own-row read access via RLS, service-role writes only.
+- `trade_orders.order_purpose='experiment'` and `trade_signals.strategy_key='experimental_trend_confirmation_v1'`: separate experimental orders and provenance.
+- `create_fxbot_experiment_order`: service-role-only atomic queue RPC; existing `claim_fxbot_demo_order` locks/rechecks the arming switch and all safety gates before issuing the unchanged EA command payload.
+- `fxbot_experiment_performance`: security-invoker view scoped by existing RLS; reconciles the exact reported entry order ticket and broker login to a position identifier and broker-reported deals. Includes realised costs and adverse entry slippage; exit classification is estimated.

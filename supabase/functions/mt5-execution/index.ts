@@ -100,19 +100,96 @@ function detectSignal(key:string,bars:any[],point:number):any|null{
   }
   return null;
 }
+// Experimental research hypothesis. Never a validation or performance claim.
+const EXPERIMENT_KEY="experimental_trend_confirmation_v1";
+const M5_MS=300000;
+export function evaluateExperimental(bars:any[],point:number,now:number) {
+  const time=new Date(now),hour=time.getUTCHours(),weekday=time.getUTCDay();
+  const session=hour<7?"asia":hour<13?"europe":hour<21?"europe_us":"rollover";
+  const features:Record<string,unknown>={session,rule_version:EXPERIMENT_KEY};
+  const result=(reason:string,side:string|null=null,stopPoints:number|null=null,targetPoints:number|null=null)=>({reason,side,stopPoints,targetPoints,features});
+  if(weekday===0||weekday===6||session==="rollover")return result("outside_experiment_session");
+  if(!Number.isFinite(point)||point<=0||bars.length<64)return result("insufficient_valid_history");
+  const recent=bars.slice(-64),times=recent.map(x=>Date.parse(x.candle_open));
+  for(let i=0;i<recent.length;i++){
+    const b=recent[i],o=Number(b.open),h=Number(b.high),l=Number(b.low),c=Number(b.close);
+    if(!Number.isFinite(times[i])||times[i]+M5_MS>now||(i>0&&times[i]-times[i-1]!==M5_MS)||
+       ![o,h,l,c].every(x=>Number.isFinite(x)&&x>0)||h<Math.max(o,c)||l>Math.min(o,c))return result("invalid_or_gapped_history");
+  }
+  if(now-times.at(-1)!-M5_MS>120000)return result("completed_candle_stale");
+  const closes=recent.map(x=>Number(x.close)),last=recent.at(-1)!,previous=recent.at(-2)!;
+  const fast=ema(closes,12)!,slow=ema(closes,36)!,prevSlow=ema(closes.slice(0,-3),36)!;
+  const atr=atrPoints(recent,point)!;
+  const close=Number(last.close),open=Number(last.open);
+  const previousHigh=Number(previous.high),previousLow=Number(previous.low);
+  const body=Math.abs(close-open)/point,range=(Number(last.high)-Number(last.low))/point;
+  Object.assign(features,{ema_fast:fast,ema_slow:slow,slow_slope_points:(slow-prevSlow)/point,atr_points:atr,body_points:body,close});
+  if(!Number.isFinite(atr)||atr<8||atr>90)return result("volatility_outside_experiment_band");
+  if(range<=0||body/range<0.45||body>atr*1.8)return result("entry_confirmation_missing");
+  // Price must break the preceding candle in the direction of a separated,
+  // sloping trend. A recent pullback within 3 bars avoids pure crossover signals.
+  const prior=recent.slice(-4,-1),pullbackBuy=prior.some(b=>Number(b.low)<=fast),pullbackSell=prior.some(b=>Number(b.high)>=fast);
+  const buy=fast>slow&&slow>prevSlow&&fast-slow>0.15*atr*point&&pullbackBuy&&close>previousHigh&&close>open&&close>fast;
+  const sell=fast<slow&&slow<prevSlow&&slow-fast>0.15*atr*point&&pullbackSell&&close<previousLow&&close<open&&close<fast;
+  if(!buy&&!sell)return result("trend_pullback_confirmation_missing");
+  const stopPoints=Math.ceil(1.25*atr),targetPoints=Math.ceil(1.9*atr);
+  return result("trend_pullback_confirmed",buy?"buy":"sell",stopPoints,targetPoints);
+}
+
+async function recordExperimentalReview(userId:string,candle:string,decision:any,result:any){
+  // A concurrent successful queue writes its review in the same SQL transaction.
+  // Ignore conflicting reviews rather than overwriting a queued order's evidence.
+  const base=(Deno.env.get("SUPABASE_URL")??"").replace(/\/$/,""),key=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")??"";
+  const response=await fetch(base+"/rest/v1/fxbot_experiment_reviews?on_conflict=user_id,candle_open",{method:"POST",
+    headers:{"Content-Type":"application/json",apikey:key,Authorization:"Bearer "+key,Prefer:"resolution=ignore-duplicates,return=minimal"},
+    body:JSON.stringify({user_id:userId,candle_open:candle,strategy_key:EXPERIMENT_KEY,
+      side:decision.side,outcome:decision.side?"blocked":"no_signal",reason:result.reason,features:{...decision.features,...(result?.risk_budget_usd!==undefined?{risk_budget_usd:result.risk_budget_usd,minimum_lot_risk_usd:result.minimum_lot_risk_usd}: {})}})});
+  if(!response.ok)throw new Error("experiment_review_write_failed");
+}
+async function produceExperimentalOrder(userId:string,login:string) {
+  const [history,quotes]=await Promise.all([
+    rows("market_candles?user_id=eq."+userId+"&symbol=eq.EURUSD&timeframe=eq.M5&select=candle_open,open,high,low,close&order=candle_open.desc&limit=100"),
+    rows("market_symbol_snapshots?user_id=eq."+userId+"&symbol=eq.EURUSD&select=point_size,captured_at,quote_time&order=captured_at.desc&limit=1")
+  ]);
+  const now=Date.now(),bars=history.reverse().filter((b:any)=>Date.parse(b.candle_open)+M5_MS<=now),last=bars.at(-1);
+  const candle=last?.candle_open;
+  if(!candle||now-Date.parse(candle)-M5_MS>120000)return {queued:false,reason:"awaiting_fresh_completed_m5_candle",mode:"experimental"};
+  const quote=quotes[0];
+  const quoteAge=now-Date.parse(quote?.quote_time??""),captureAge=now-Date.parse(quote?.captured_at??"");
+  if(!quote||!Number.isFinite(quoteAge)||quoteAge< -1000||quoteAge>15000||!Number.isFinite(captureAge)||captureAge>5000||captureAge< -1000)
+    return {queued:false,reason:"awaiting_fresh_quote",mode:"experimental"};
+  const existing=await rows("fxbot_experiment_reviews?user_id=eq."+userId+"&candle_open=eq."+encodeURIComponent(candle)+"&select=outcome,reason&limit=1");
+  if(existing.length)return {queued:false,reason:"candle_already_reviewed",mode:"experimental"};
+  const decision=evaluateExperimental(bars,Number(quote.point_size),now);
+  if(!decision.side){
+    await recordExperimentalReview(userId,candle,decision,decision);
+    return {queued:false,reason:decision.reason,mode:"experimental"};
+  }
+  const result=await rpc("create_fxbot_experiment_order",{
+    p_user_id:userId,p_account_login:login,p_candle_open:candle,p_side:decision.side,
+    p_stop_points:decision.stopPoints,p_target_points:decision.targetPoints,p_features:decision.features
+  });
+  // Transient quote/heartbeat gaps may recover during this candle.
+  if(!result?.queued&&!["awaiting_fresh_quote","verified_fbs_demo_account_required","experiment_not_armed","candle_already_reviewed"].includes(result?.reason))
+    await recordExperimentalReview(userId,candle,decision,result??{reason:"queue_unavailable"});
+  return {...(result??{queued:false,reason:"queue_unavailable"}),mode:"experimental"};
+}
+
 async function produceDemoOrder(userId:string,login:string){
   const [settingsRows,brokerRows]=await Promise.all([
-    rows("bot_settings?user_id=eq."+userId+"&select=mode,environment,starting_balance_amount,starting_balance_currency,risk_per_trade_pct,daily_loss_limit_pct,max_open_positions,auto_trading_enabled,live_trading_enabled&limit=1"),
+    rows("bot_settings?user_id=eq."+userId+"&select=mode,environment,starting_balance_amount,starting_balance_currency,risk_per_trade_pct,daily_loss_limit_pct,max_open_positions,auto_trading_enabled,experimental_demo_enabled,live_trading_enabled&limit=1"),
     rows("broker_connections?user_id=eq."+userId+"&broker=eq.FBS&platform=eq.MT5&select=environment,broker_server,account_login,account_currency,account_equity,open_positions,connection_status,terminal_connected,last_heartbeat_at&limit=1")
   ]);
   const s=settingsRows[0],b=brokerRows[0];
-  if(!s||!b||s.mode!=="automatic"||s.environment!=="demo"||s.auto_trading_enabled!==true||s.live_trading_enabled!==false)
+  if(!s||!b||s.mode!=="automatic"||s.environment!=="demo"||(s.auto_trading_enabled!==true&&s.experimental_demo_enabled!==true)||s.live_trading_enabled!==false)
     return {queued:false,reason:"automatic_mode_not_armed"};
   const heartbeatAt=Date.parse(b?.last_heartbeat_at??"");
   if(b.environment!=="demo"||b.broker_server!=="FBS-Demo"||String(b.account_login)!==login||
     b.account_currency!=="USD"||!b.terminal_connected||b.connection_status!=="connected"||
     !Number.isFinite(heartbeatAt)||Date.now()-heartbeatAt>45000||Number(b.account_equity)<=0)
     return {queued:false,reason:"verified_fbs_demo_account_required"};
+  // Experimental mode takes precedence over validated production; never blend them.
+  if(s.experimental_demo_enabled===true)return await produceExperimentalOrder(userId,login);
   const allocation=Math.min(Number(s.starting_balance_amount),Number(b.account_equity));
   const riskPct=Number(s.risk_per_trade_pct),riskBudget=allocation*riskPct/100;
   if(!(allocation>0&&riskPct>0&&riskBudget>0))return {queued:false,reason:"invalid_allocation_or_risk"};
@@ -219,12 +296,16 @@ Deno.serve(async (req: Request) => {
           !/^\d{4,20}$/.test(login)) {
         return json(403, { error: "verified_fbs_demo_identity_required" });
       }
-      const production = await produceDemoOrder(userId, login);
+      // Claim must still run if a research review fails, so existing queued diagnostics are not stranded.
+      let production;
+      try { production=await produceDemoOrder(userId, login); }
+      catch(error){ console.error("demo_order_production_failed",String((error as Error)?.message??error)); production={queued:false,reason:"producer_unavailable"}; }
       const command = await rpc("claim_fxbot_demo_order", {
         p_user_id: userId,
         p_account_login: login,
       });
-      return json(200, { accepted: true, production, command: command ?? null });
+      // The existing EA parses fields by key: keep the authoritative command before diagnostics.
+      return json(200, { accepted: true, command: command ?? null, production });
     }
 
     const raw = await req.text();

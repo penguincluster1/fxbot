@@ -160,6 +160,79 @@ function diagnosticReasonText(result) {
   return text;
 }
 
+// Experimental orders are labelled separately from diagnostics and validated strategies.
+function renderExperimentRows(body,rows,columns,emptyText){
+  body.replaceChildren();
+  if(!rows.length){const tr=document.createElement("tr"),td=document.createElement("td");td.colSpan=columns;td.textContent=emptyText;tr.append(td);body.append(tr);return;}
+  for(const values of rows){const tr=document.createElement("tr");for(const value of values){const td=document.createElement("td");td.textContent=String(value??"—");tr.append(td);}body.append(tr);}
+}
+function summarizeExperiment(orders){
+  const closed=orders.filter(x=>x.trade_status==="closed"&&x.net_realized_pnl!==null&&Number.isFinite(Number(x.net_realized_pnl)));
+  const byClose=[...closed].sort((a,b)=>Date.parse(a.closed_at)-Date.parse(b.closed_at));
+  let net=0,peak=0,drawdown=0;
+  for(const item of byClose){net+=Number(item.net_realized_pnl);peak=Math.max(peak,net);drawdown=Math.max(drawdown,peak-net);}
+  const slippage=orders.filter(x=>x.adverse_entry_slippage_pips!==null&&x.adverse_entry_slippage_pips!==undefined&&Number.isFinite(Number(x.adverse_entry_slippage_pips)));
+  return {closed:closed.length,wins:closed.filter(x=>Number(x.net_realized_pnl)>0).length,net,drawdown,
+    costs:closed.reduce((total,x)=>total+Number(x.commission||0)+Number(x.swap||0)+Number(x.fee||0),0),
+    slippage:slippage.length?slippage.reduce((sum,x)=>sum+Number(x.adverse_entry_slippage_pips),0)/slippage.length:null};
+}
+function experimentReason(reason){return String(reason||"unknown").replaceAll("_"," ");}
+async function loadExperiment(userId){
+  const body=$("experiment-trade-rows");if(!body)return;
+  const [settings,performance,reviews]=await Promise.all([
+    supabase.from("bot_settings").select("experimental_demo_enabled,mode,environment,live_trading_enabled,starting_balance_currency").eq("user_id",userId).maybeSingle(),
+    supabase.from("fxbot_experiment_performance").select("*").eq("user_id",userId).order("created_at",{ascending:false}).limit(100),
+    supabase.from("fxbot_experiment_reviews").select("candle_open,side,outcome,reason,features,observed_at").eq("user_id",userId).order("candle_open",{ascending:false}).limit(25)
+  ]);
+  const s=settings.data,armed=s?.experimental_demo_enabled===true,canStart=s?.mode==="automatic"&&s?.environment==="demo"&&s?.live_trading_enabled===false&&s?.starting_balance_currency==="USD";
+  $("experiment-status").textContent=settings.error||!s?"Configuration unavailable":armed&&canStart?"Armed · demo only":armed?"Armed · blocked by configuration":"Paused";
+  $("experiment-status").className="tag"+(!settings.error&&armed&&canStart?" green":"");
+  $("start-experiment").disabled=Boolean(settings.error)||!canStart||armed;
+  $("pause-experiment").disabled=Boolean(settings.error)||!armed;
+  if(performance.error){
+    for(const id of ["count","winrate","net","drawdown","costs","slippage"])$("experiment-"+id).textContent="—";
+    renderExperimentRows(body,[],6,"Experimental performance unavailable."); 
+  } else {
+    const orders=performance.data||[],m=summarizeExperiment(orders);
+    $("experiment-count").textContent=String(m.closed);
+    $("experiment-winrate").textContent=m.closed?(100*m.wins/m.closed).toFixed(1)+"%":"—";
+    $("experiment-net").textContent=m.closed?money(m.net,"USD"):"—";
+    $("experiment-drawdown").textContent=m.closed?money(m.drawdown,"USD"):"—";
+    $("experiment-costs").textContent=m.closed?money(m.costs,"USD"):"—";
+    $("experiment-slippage").textContent=m.slippage===null?"—":m.slippage.toFixed(2)+" pips";
+    const price=x=>x===null||x===undefined?"—":Number(x).toFixed(5);
+    renderExperimentRows(body,orders.map(x=>[
+      new Date(x.created_at).toLocaleString(),String(x.side).toUpperCase()+" / "+Number(x.volume).toFixed(2),
+      experimentReason(x.order_status)+(x.trade_status?" / "+experimentReason(x.trade_status):["filled","partially_filled","submitted"].includes(x.order_status)?" / awaiting deal reconciliation":""),
+      price(x.average_entry_price)+" / "+price(x.average_exit_price),
+      x.net_realized_pnl==null?"—":money(x.net_realized_pnl,"USD"),
+      x.error_message|| (x.estimated_exit_category?experimentReason(x.estimated_exit_category)+" (estimated)":"—")
+    ]),6,"No experimental orders yet. The MT5 host will submit an order only when an eligible signal and every risk gate pass.");
+  }
+  if(reviews.error){$("experiment-latest-review").textContent="Review history unavailable.";renderExperimentRows($("experiment-review-rows"),[],4,"Review history unavailable.");}
+  else{
+    const data=reviews.data||[];
+    $("experiment-latest-review").textContent=data.length?"Latest assessment: "+experimentReason(data[0].reason)+" · "+new Date(data[0].observed_at).toLocaleString():"Waiting for a fresh completed-candle assessment from the MT5 host.";
+    renderExperimentRows($("experiment-review-rows"),data.map(x=>[
+      new Date(x.candle_open).toISOString().slice(0,16).replace("T"," ")+" UTC",
+      experimentReason(x.outcome)+(x.side?" · "+x.side.toUpperCase():""),
+      experimentReason(x.reason),
+      [x.features?.session?String(x.features.session):null,Number.isFinite(Number(x.features?.atr_points))?"ATR "+Number(x.features.atr_points).toFixed(1)+" pts":null,x.features?.minimum_lot_risk_usd!=null?"Minimum risk "+money(x.features.minimum_lot_risk_usd,"USD")+" / budget "+money(x.features.risk_budget_usd,"USD"):null].filter(Boolean).join(" · ")||"—"
+    ]),4,"No completed-candle assessments yet.");
+  }
+}
+async function setExperimentArmed(value){
+  const note=$("experiment-message"),start=$("start-experiment"),pause=$("pause-experiment");
+  start.disabled=true;pause.disabled=true;
+  const {data:{user}}=await supabase.auth.getUser();
+  if(!user){message(note,"Sign in again.","error");return;}
+  let query=supabase.from("bot_settings").update({experimental_demo_enabled:value,updated_at:new Date().toISOString()}).eq("user_id",user.id);
+  if(value)query=query.eq("mode","automatic").eq("environment","demo").eq("live_trading_enabled",false).eq("starting_balance_currency","USD");
+  const {data,error}=await query.select("experimental_demo_enabled").maybeSingle();
+  message(note,error||data?.experimental_demo_enabled!==value?(error?.message||"Configuration does not permit this change. Save Automatic (demo only) and USD first."):value?"Armed. The MT5 host scans fresh completed candles automatically. No order is guaranteed.":"Paused. No new experimental orders will be claimed; already claimed or open trades retain their existing stop/target.",error||data?.experimental_demo_enabled!==value?"error":"success");
+  await loadExperiment(user.id);
+}
+
 async function loadDemoOrderHistory(userId) {
   const body = $("demo-order-rows");
   if (!body) return;
@@ -186,7 +259,7 @@ async function loadDemoOrderHistory(userId) {
   $("demo-order-status").textContent = active ? "Execution pending / active" : data[0].status.replaceAll("_"," ");
   for (const item of data) {
     const tr=document.createElement("tr");
-    const purpose=item.order_purpose==="diagnostic"?"Manual diagnostic":"Strategy";
+    const purpose=item.order_purpose==="diagnostic"?"Manual diagnostic":item.order_purpose==="experiment"?"Automatic experiment":"Validated strategy";
     const status=String(item.status||"unknown").replaceAll("_"," ");
     const detail=item.broker_ticket ? "Ticket "+item.broker_ticket : (item.error_message||item.client_order_id||"—");
     const values=[
@@ -829,6 +902,7 @@ function startTelemetryPolling(userId) {
   loadBrokerTelemetry(userId).catch((e) => console.error("Broker telemetry load failed", e));
   loadDemoOrderHistory(userId).catch((e) => console.error("Demo order history load failed", e));
   loadTradePerformance(userId).catch((e) => console.error("Trade performance load failed", e));
+  loadExperiment(userId).catch(e=>console.error("Experimental demo load failed",e));
   telemetryTimer = setInterval(() => {
     loadBrokerTelemetry(userId).catch((e) => console.error("Broker telemetry refresh failed", e));
   }, 15000);
@@ -837,6 +911,7 @@ function startTelemetryPolling(userId) {
   }, 5000);
   performanceTimer = setInterval(() => {
     loadTradePerformance(userId).catch((e) => console.error("Trade performance refresh failed", e));
+    loadExperiment(userId).catch(e=>console.error("Experimental demo refresh failed",e));
   }, 30000);
   startMarketPolling(userId);
 }
@@ -893,6 +968,8 @@ $("backtest-symbol").addEventListener("change", async () => {
 });
 
 $("demo-diagnostic-form").addEventListener("submit", queueDemoDiagnosticOrder);
+$("start-experiment").addEventListener("click",()=>setExperimentArmed(true).catch(e=>message($("experiment-message"),e.message,"error")));
+$("pause-experiment").addEventListener("click",()=>setExperimentArmed(false).catch(e=>message($("experiment-message"),e.message,"error")));
 
 $("settings-form").addEventListener("submit", async (event) => {
   event.preventDefault();
@@ -918,12 +995,14 @@ $("settings-form").addEventListener("submit", async (event) => {
     max_open_positions_auto: $("max-positions-auto").checked,
     starting_balance_amount: allocation, starting_balance_currency: currency,
     auto_trading_enabled: false, live_trading_enabled: false,
+    ...(mode!=="automatic"||currency!=="USD"?{experimental_demo_enabled:false}:{}),
     environment: "demo", updated_at: new Date().toISOString()
   });
   $("save-settings").disabled = false;
   if (error) return message(settingsMessage, error.message, "error");
   updateAllocationDisplay();
-  message(settingsMessage, mode === "automatic" ? "Automatic demo mode preference saved. Strategy-driven orders remain locked until a strategy is validated and automatic execution is explicitly armed. One-time demo diagnostics remain separate and require confirmation. Live trading remains disabled." : "Configuration saved. Auto limits recalculate from risk; manual limits remain as entered. Allocation caps future demo risk, not broker balance.", "success");
+  loadExperiment(user.id).catch(e=>console.error("Experimental demo load failed",e));
+  message(settingsMessage, mode === "automatic" ? "Automatic demo preference saved. Use the separate experiment panel to start or pause experimental execution. Strategy-driven orders remain locked until validated and separately armed; manual diagnostics remain separate. Live trading remains disabled." : "Configuration saved. Auto limits recalculate from risk; manual limits remain as entered. Allocation caps future demo risk, not broker balance.", "success");
 });
 
 $("starting-balance").addEventListener("input", updateAllocationDisplay);

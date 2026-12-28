@@ -163,3 +163,8 @@ Important reconciliation behaviour:
 - This is a demo performance ledger; it does not arm strategy execution.
 
 The updated source is `mt5/FXBotBridge.mq5`. It must be compiled in MetaEditor and the resulting EA attached/reloaded in the FBS-Demo MT5 terminal. Updating the repository source does not update an already compiled EA binary in the terminal.
+
+
+## Experimental orders
+
+When explicitly armed, the existing MT5 execution polling endpoint evaluates a separate EURUSD M5 research strategy and queues orders with purpose `experiment`. The existing broker identity, lease, local EA stop-loss/target, deviation, margin and permission checks remain in place. The experimental queue is idempotent by candle, requires zero broker open positions, and does not set the validated strategy arming flag. A pause or signal expiry cancels unclaimed experimental orders. An expired or ambiguous claim must be reconciled, not retried. The existing EA command and report payloads are unchanged; no host restart is needed.

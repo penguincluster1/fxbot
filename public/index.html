@@ -18,7 +18,7 @@
   <main class="shell">
     <section class="welcome">
       <div><p class="eyebrow">TRADING CONTROL CENTRE</p><h1>Good trading starts with controlled risk.</h1><p class="muted">Sign in to save your demo configuration and review your trading setup.</p></div>
-      <div class="status-card"><span class="status-dot"></span><div><strong>Demo environment only</strong><small>Demo order execution is being built; live trading is disabled</small></div></div>
+      <div class="status-card"><span class="status-dot"></span><div><strong>Demo environment only</strong><small>Automatic demo experiments available; live trading is disabled</small></div></div>
     </section>
     <section id="auth-panel" class="panel auth-panel">
       <div class="panel-head"><div><p class="eyebrow">ACCOUNT ACCESS</p><h2>Sign in or create your FXBot account</h2></div><span class="tag">Supabase Auth</span></div>
@@ -53,7 +53,7 @@
         <article class="panel">
           <div class="panel-head"><div><p class="eyebrow">PREFERENCES</p><h2>Trading configuration</h2></div><span class="tag">Saved to Supabase</span></div>
           <form id="settings-form" class="settings-form">
-            <label>Preferred operating mode<select id="mode"><option value="manual">Manual</option><option value="approval" selected>Approval required</option><option value="automatic">Automatic (demo only — activation pending)</option></select></label>
+            <label>Preferred operating mode<select id="mode"><option value="manual">Manual</option><option value="approval" selected>Approval required</option><option value="automatic">Automatic (demo only)</option></select></label>
             <label>Configured demo allocation<input id="starting-balance" type="number" min="1" max="1000000" step="0.01" value="50" required></label>
             <label>Allocation currency<select id="starting-currency"><option value="USD" selected>USD — US Dollar</option><option value="NGN">NGN — Nigerian Naira</option><option value="EUR">EUR — Euro</option><option value="GBP">GBP — Pound Sterling</option></select></label>
             <label>Risk per trade (%)<input id="risk" type="number" min="0.05" max="5" step="0.05" value="1" required><small>Allowed range: 0.05%–5% per trade.</small></label>
@@ -82,6 +82,25 @@
         <div class="table-wrap"><table class="market-table"><thead><tr><th>Symbol</th><th>Bid</th><th>Ask</th><th>Spread</th><th>Min lot</th><th>Lot step</th><th>Trade mode</th></tr></thead><tbody id="market-rows"><tr><td colspan="7">No market snapshots received yet.</td></tr></tbody></table></div>
       </section>
       <section class="panel market-panel"><div class="panel-head"><div><p class="eyebrow">PAIR SUITABILITY</p><h2>Pairs to monitor</h2></div><span id="pair-recommendation-status" class="tag">Waiting for quotes</span></div><p class="muted">Ranks only supported FX symbols using quote freshness, full broker trade mode and spread of 2.0 pips or less. This is a watchlist filter, not a buy/sell signal.</p><div class="table-wrap"><table class="market-table"><thead><tr><th>Pair</th><th>Spread</th><th>Quote age</th><th>Assessment</th></tr></thead><tbody id="pair-recommendation-rows"><tr><td colspan="4">Waiting for fresh MT5 FX quotes.</td></tr></tbody></table></div><div class="panel-head"><div><p class="eyebrow">HISTORICAL DATA</p><h2>M5 candle collection</h2></div><span id="candle-coverage-status" class="tag">Waiting for MT5 candles</span></div><div class="table-wrap"><table class="market-table"><thead><tr><th>Pair</th><th>Candles</th><th>Oldest</th><th>Latest</th></tr></thead><tbody id="candle-coverage-rows"><tr><td colspan="4">No historical candles yet.</td></tr></tbody></table></div><div class="notice"><strong>Strategy testing:</strong> EURUSD needs at least 600 M5 candles to begin (500 training + one 100-candle out-of-sample fold). Each additional 100 candles adds another distinct out-of-sample fold; up to the latest 5,000 candles are evaluated. and your confirmed research cost assumptions before it can enter testing. No strategy is ranked from incomplete data.</div></section>
+      <section class="panel market-panel" id="experimental-demo-panel">
+        <div class="panel-head"><div><h2>Automatic demo experiment</h2></div><span id="experiment-status" class="tag">Loading…</span></div>
+        <p class="notice">Runs EURUSD M5 trend and pullback confirmation automatically on FBS-Demo. Experimental signals are not historically validated; no live-money orders are allowed. The saved risk, allocation, daily loss and broker checks still apply. The current EA permits one position at a time.</p>
+        <div class="auth-actions"><button type="button" id="start-experiment" disabled>Start demo experiment</button><button type="button" id="pause-experiment" class="secondary" disabled>Pause experiment</button></div>
+        <p id="experiment-message" class="form-message" role="status" aria-live="polite">Waiting for the saved configuration.</p>
+        <div class="performance-summary">
+          <article><span>Closed experiment trades</span><strong id="experiment-count">—</strong></article>
+          <article><span>Win rate</span><strong id="experiment-winrate">—</strong></article>
+          <article><span>Net realised P/L</span><strong id="experiment-net">—</strong></article>
+          <article><span>Realised drawdown (USD)</span><strong id="experiment-drawdown">—</strong></article>
+          <article><span>Commission, swap &amp; fees (net)</span><strong id="experiment-costs">—</strong></article>
+          <article><span>Avg. adverse entry slippage</span><strong id="experiment-slippage">—</strong></article>
+        </div>
+        <p class="muted">Performance is calculated from the latest 100 experimental orders and matched broker deals, not simulations or historical tests. Exit category is inferred from the recorded stop/target and exit price; the EA does not yet send the broker's definitive exit reason.</p>
+        <div class="table-wrap"><table class="market-table"><thead><tr><th>Order time</th><th>Side / lots</th><th>Order / trade status</th><th>Entry / exit</th><th>Net P/L</th><th>Exit category / rejection</th></tr></thead><tbody id="experiment-trade-rows"><tr><td colspan="6">No experimental orders yet.</td></tr></tbody></table></div>
+        <h3>Latest completed-candle decisions</h3>
+        <p id="experiment-latest-review" class="muted">Waiting for the first assessment.</p>
+        <div class="table-wrap"><table class="market-table"><thead><tr><th>M5 candle (UTC)</th><th>Decision</th><th>Reason</th><th>Measured context</th></tr></thead><tbody id="experiment-review-rows"><tr><td colspan="4">No experimental reviews yet.</td></tr></tbody></table></div>
+      </section>
       <section class="panel market-panel" id="demo-diagnostic-panel">
         <div class="panel-head"><div><p class="eyebrow">DEMO EXECUTION DIAGNOSTIC</p><h2>One-time demo order</h2></div><span class="tag">Manual confirmation required</span></div>
         <p class="notice">This submits one real market order to your verified FBS-Demo account when the MT5 EA polls it. It is not a simulated trade. The order uses your saved allocation and risk limit, and must pass the same broker, stop-loss, spread, margin and daily-loss checks. Live trading remains disabled.</p>
@@ -114,7 +133,7 @@
         <div class="panel-head"><button id="run-strategy-review" type="button">Review current market</button></div>
         <p id="strategy-review-message" class="form-message" role="status" aria-live="polite">Run a review when fresh MT5 quotes and completed candles are available.</p>
         <div class="table-wrap"><table class="market-table"><thead><tr><th>Pair</th><th>Strategy</th><th>Assessment</th><th>Signal details / reason</th><th>History</th></tr></thead><tbody id="strategy-review-rows"><tr><td colspan="5">No strategy review run yet.</td></tr></tbody></table></div>
-        <p class="notice">Automatic strategy orders remain blocked until a strategy evaluation is validated and automatic execution is explicitly armed. Use the separate one-time diagnostic panel to test the existing demo execution adapter. Live trading remains disabled.</p>
+        <p class="notice">Validated strategy orders require eligibility and explicit arming. The separate automatic demo experiment uses its own controls. Use the separate one-time diagnostic panel to test the existing demo execution adapter. Live trading remains disabled.</p>
       </section>
       <section class="panel market-panel">
         <div class="panel-head"><div><p class="eyebrow">BACKTEST READINESS</p><h2>Broker trading costs</h2></div><span id="backtest-readiness-status" class="tag">Checking requirements</span></div>
