@@ -164,6 +164,11 @@ test("offline backtest runner is authenticated, cost-gated and never executes or
   const runner = await readFile(new URL("../supabase/functions/backtest-evaluate/index.ts", import.meta.url), "utf8");
   assert.match(html, /run-backtest-button/);
   assert.match(html, /backtest-results-rows/);
+  assert.match(html, /backtest-strategy/);
+  assert.match(html, /Last saved/);
+  assert.match(app, /Failed · previous result retained/);
+  assert.match(app, /item\?\.metrics\?\.run_id===attempt\.id/);
+  assert.match(runner, /evaluator_version:EVALUATOR_VERSION,run_id:runId/);
   assert.match(app, /functions\.invoke\("backtest-evaluate"/);
   assert.match(app, /for\(const strategy_key of strategies\)/);
   assert.match(runner, /requestedStrategy\?\[requestedStrategy\]:allowedStrategies/);
@@ -184,8 +189,8 @@ test("offline backtest runner is authenticated, cost-gated and never executes or
   assert.match(runner, /signals_detected:signalsDetected/);
   assert.match(runner, /skipped_minimum_lot:minimumLotSkips/);
   assert.match(runner, /ema_rsi_pullback_atr/);
-  assert.match(runner, /fast=ema/);
-  assert.match(runner, /slow=ema/);
+  assert.match(runner, /\[fast,prevFast\]=emaPair/);
+  assert.match(runner, /\[slow,prevSlow\]=emaPair/);
   assert.match(runner, /prev<40&&now>=40/);
   assert.match(runner, /prev>60&&now<=60/);
 
@@ -193,9 +198,9 @@ test("offline backtest runner is authenticated, cost-gated and never executes or
   assert.match(app, /Signal diagnostics:/);
   assert.match(app, /skipped because the minimum lot exceeded the risk budget/);
   assert.match(runner, /out_of_sample:\{candles:\(WINDOW_SIZE-MIN_TRAIN\)\*WINDOW_COUNT,metrics:oos,trades:oos\.trades\}/);
-  assert.match(runner, /const oosRun=runSegment\(test,train,name,cost,risk\)/);
+  assert.match(runner, /const oosRun=runSegment\(test,train,name,cost,risk,lookup\)/);
   assert.match(runner, /MAX_SIGNAL_HISTORY = 250/);
-  assert.match(runner, /const localStart=Math\.max\(0,i\+1-MAX_SIGNAL_HISTORY\)/);
+  assert.match(runner, /start=Math\.max\(0,end\+1-MAX_SIGNAL_HISTORY\)/);
   assert.match(runner, /Three non-overlapping 5,000-candle historical windows/);
   assert.match(runner, /Equity resets between windows/);
   assert.match(runner, /historical spread \+ 0\.5 pip and slippage \+ 2 points per side/);

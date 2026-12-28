@@ -60,7 +60,7 @@ This is a research view only. The dashboard explicitly reports that no order was
 
 The cost profile records broker symbol specifications and operator-confirmed commission, slippage and swap assumptions. Slippage is a research assumption unless measured from actual fills. A profile may be saved unverified; the backtest remains locked until the operator confirms it.
 
-The current EURUSD testing readiness requires at least 600 M5 candles and a confirmed cost profile. The backtest evaluates the selected research rules offline. Results include out-of-sample metrics, diagnostic folds and trade-by-trade records. No MT5 order is placed by a backtest.
+The EURUSD testing gate requires 15,000 completed M5 candles and a confirmed cost profile. In **Strategy test results**, choose all four strategies or a single strategy and click **Run backtest for selected pair**. A failed strategy does not stop the remaining requests; select it individually to retry. Results include out-of-sample metrics, window breakdowns and trade-by-trade records. `Last saved` is the database creation timestamp, and `Latest attempt (this browser)` distinguishes confirmed results by server-persisted run ID from failed, pending or unrequested strategies. The latest attempt is retained in browser storage when available. Older evaluator results are labelled legacy and need rerunning before comparisons with the corrected history window. No MT5 order is placed by a backtest.
 
 ## What the dashboard does not currently provide
 

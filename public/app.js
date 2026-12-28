@@ -16,6 +16,33 @@ let orderTimer = null;
 let performanceTimer = null;
 let backtestProfiles = new Map();
 let affordabilityContext = null;
+const BACKTEST_STRATEGIES = ["sma_10_30_atr","ema_8_21_atr","rsi_14_reentry","ema_rsi_pullback_atr"];
+const BACKTEST_EVALUATOR_VERSION = "bounded-history-v2";
+let backtestRunning = false;
+const backtestRunMemory = new Map();
+
+// Track the latest dashboard attempt per account and pair. A saved result is
+// confirmed by its server-persisted run_id, not by a client timestamp alone.
+function backtestRunKey(userId,symbol) { return "fxbot.backtest-attempt.v2:"+userId+":"+symbol; }
+function getBacktestAttempt(userId,symbol) {
+  const key=backtestRunKey(userId,symbol);
+  if(backtestRunMemory.has(key))return backtestRunMemory.get(key);
+  try{return JSON.parse(localStorage.getItem(key)||"null");}catch{return null;}
+}
+function saveBacktestAttempt(userId,symbol,attempt) {
+  const key=backtestRunKey(userId,symbol);
+  backtestRunMemory.set(key,attempt);
+  try{localStorage.setItem(key,JSON.stringify(attempt));}catch{}
+}
+function backtestFreshness(item,attempt,strategy) {
+  const current=attempt?.strategies?.[strategy];
+  const latest=attempt?.id && item?.metrics?.run_id===attempt.id;
+  if(latest)return "Saved in latest attempt";
+  if(current==="failed")return item?"Failed · previous result retained":"Failed · no saved result";
+  if(current==="saved")return "Saved response · row not confirmed";
+  if(current==="running"||current==="pending")return item?"Not yet confirmed · previous result":"Not yet confirmed";
+  return attempt?"Not requested in latest attempt":"Previously saved";
+}
 
 function message(node, text, kind = "") {
   node.textContent = text;
@@ -493,7 +520,7 @@ async function loadBacktestReadiness(userId) {
   $("backtest-readiness-status").className = ready ? "tag green" : "tag";
   const selected=$("backtest-symbol").value;
   const selectedCount=coverage.get(selected)||0;
-  $("run-backtest-button").disabled=!(selectedCount>=15000 && backtestProfiles.get(selected)?.costs_confirmed===true);
+  $("run-backtest-button").disabled=backtestRunning||!(selectedCount>=15000 && backtestProfiles.get(selected)?.costs_confirmed===true);
 }
 
 
@@ -531,31 +558,25 @@ async function runStrategyReview() {
 async function loadBacktestEvaluations(userId) {
   const body = $("backtest-results-rows");
   if (!body) return;
-  const { data, error } = await supabase.from("strategy_evaluations")
+  const symbol=$("backtest-symbol").value;
+  const attempt=getBacktestAttempt(userId,symbol);
+  const results=await Promise.all(BACKTEST_STRATEGIES.map(strategy_key=>supabase.from("strategy_evaluations")
     .select("symbol,strategy_key,status,sample_trades,metrics,created_at")
-    .eq("user_id", userId).order("created_at", { ascending: false }).limit(30);
+    .eq("user_id",userId).eq("symbol",symbol).eq("timeframe","M5").eq("strategy_key",strategy_key)
+    .order("created_at",{ascending:false}).limit(1).maybeSingle()));
   body.replaceChildren();
-  if (error) {
-    const tr=document.createElement("tr"),td=document.createElement("td");
-    td.colSpan=7;td.textContent="Could not load saved backtest results.";tr.append(td);body.append(tr);return;
-  }
-  if (!data?.length) {
-    const tr=document.createElement("tr"),td=document.createElement("td");
-    td.colSpan=7;td.textContent="No backtests completed yet.";tr.append(td);body.append(tr);return;
-  }
-  // Show only the newest evaluation per strategy; older runs otherwise appear
-  // beside the current fold results and can be mistaken for part of this run.
-  const latestByStrategy = new Map();
-  for (const item of data) {
-    if (!latestByStrategy.has(item.strategy_key)) latestByStrategy.set(item.strategy_key, item);
-  }
-  for (const item of latestByStrategy.values()) {
-    const m=item.metrics?.out_of_sample?.metrics || {};
-    const values=[item.symbol,item.strategy_key,String(item.metrics?.status || item.status).replaceAll("_"," "),
-      Number(item.sample_trades||0),Number(m.net_profit||0).toFixed(2)+" USD",
-      Number(m.max_drawdown_pct||0).toFixed(2)+"%"];
+  for(let index=0;index<BACKTEST_STRATEGIES.length;index++){
+    const strategy=BACKTEST_STRATEGIES[index],{data:item,error}=results[index];
+    const m=item?.metrics?.out_of_sample?.metrics||{};
+    const versionOk=item?.metrics?.evaluator_version===BACKTEST_EVALUATOR_VERSION;
+    const saved=item?.created_at?new Date(item.created_at).toLocaleString():"—";
+    const validation=item?String(item.metrics?.status||item.status).replaceAll("_"," ")+(versionOk?"":" · legacy, rerun"):"—";
+    const values=[symbol,strategy,validation,saved,error?"Could not load latest result":backtestFreshness(item,attempt,strategy),
+      item?Number(item.sample_trades||0):"—",Number.isFinite(m.net_profit)?Number(m.net_profit).toFixed(2)+" USD":"—",
+      Number.isFinite(m.max_drawdown_pct)?Number(m.max_drawdown_pct).toFixed(2)+"%":"—"];
     const tr=document.createElement("tr");
     for(const value of values){const td=document.createElement("td");td.textContent=String(value);tr.append(td);}
+    if(!item){const td=document.createElement("td");td.textContent="—";tr.append(td);body.append(tr);continue;}
     const detailCell=document.createElement("td");
     const details=document.createElement("details");
     const summary=document.createElement("summary");summary.textContent="View windows & trades";details.append(summary);
@@ -599,37 +620,55 @@ async function loadBacktestEvaluations(userId) {
 }
 
 async function runBacktestEvaluation() {
-  const button=$("run-backtest-button"), note=$("backtest-run-message");
+  const button=$("run-backtest-button"), note=$("backtest-run-message"), selector=$("backtest-strategy");
+  if(backtestRunning||button.disabled)return;
   const symbol=$("backtest-symbol").value;
-  const strategies=["sma_10_30_atr","ema_8_21_atr","rsi_14_reentry","ema_rsi_pullback_atr"];
-  let completed=0;
-  button.disabled=true;
+  const strategies=selector.value==="all"?BACKTEST_STRATEGIES:BACKTEST_STRATEGIES.filter(key=>key===selector.value);
+  if(!strategies.length)return;
+  backtestRunning=true;button.disabled=true;selector.disabled=true;
+  let userId;
   try {
+    const {data:{user}}=await supabase.auth.getUser();
+    if(!user)throw new Error("Sign in again before running a backtest.");
+    userId=user.id;
+    const attempt={id:crypto.randomUUID(),strategies:Object.fromEntries(strategies.map(key=>[key,"pending"]))};
+    const failures=[];
+    let completed=0;
     for(const strategy_key of strategies) {
-      message(note,"Testing "+strategy_key+" ("+(completed+1)+"/"+strategies.length+") in three historical windows…");
-      const {data,error}=await supabase.functions.invoke("backtest-evaluate",{body:{symbol,strategy_key}});
-      if(error) throw error;
-      if(data?.error) throw new Error(data.error+(data.candles!==undefined?" ("+data.candles+" / "+(data.required||15000)+" candles)":""));
-      completed++;
-    }
-    message(note,"Completed all four independent three-window evaluations for "+symbol+". Review the window metrics and trade-by-trade logs below. No orders were placed.","success");
-  } catch(e) {
-    let details=e?.message || "Backtest could not run.";
-    try {
-      const response=e?.context;
-      if(response && typeof response.json==="function") {
-        const body=await response.json();
-        details=body?.error || body?.message || details;
-        if(body?.candles!==undefined) details += " ("+body.candles+" / "+(body.required||15000)+" candles)";
+      attempt.strategies[strategy_key]="running";
+      saveBacktestAttempt(userId,symbol,attempt);
+      message(note,"Testing "+strategy_key+" ("+(completed+failures.length+1)+"/"+strategies.length+") in three historical windows…");
+      try{
+        const {data,error}=await supabase.functions.invoke("backtest-evaluate",{body:{symbol,strategy_key,run_id:attempt.id}});
+        if(error)throw error;
+        if(data?.error)throw new Error(data.error+(data.candles!==undefined?" ("+data.candles+" / "+(data.required||15000)+" candles)":""));
+        const result=data?.results?.find(row=>row.strategy_key===strategy_key);
+        if(result?.run_id!==attempt.id||result?.evaluator_version!==BACKTEST_EVALUATOR_VERSION)throw new Error("Unexpected evaluator response; refresh after deployment.");
+        attempt.strategies[strategy_key]="saved";completed++;
+      }catch(e){
+        let details=e?.message||"Backtest could not run.";
+        try{
+          if(e?.context?.json){
+            const body=await e.context.json();
+            details=body?.error||body?.code||body?.message||details;
+            if(body?.candles!==undefined)details+=" ("+body.candles+" / "+(body.required||15000)+" candles)";
+          }
+        }catch{}
+        attempt.strategies[strategy_key]="failed";
+        failures.push(strategy_key+": "+details);
       }
-    } catch {}
-    message(note,(completed?"Partial run: "+completed+"/"+strategies.length+" strategies saved. ":"Not run: ")+details,"error");
-  } finally {
-    try {
-      const {data:{user}}=await supabase.auth.getUser();
-      if(user) await loadBacktestEvaluations(user.id);
-    } catch {}
-    button.disabled=false;
+      saveBacktestAttempt(userId,symbol,attempt);
+    }
+    if(failures.length)message(note,"Partial/failed run: "+completed+"/"+strategies.length+" successful responses. "+failures.join("; ")+". Check saved rows below; select a failed strategy to retry. No orders were placed.","error");
+    else message(note,"Completed "+completed+"/"+strategies.length+" three-window evaluations for "+symbol+". Review saved rows, window metrics and trade logs below. No orders were placed.","success");
+  }catch(e){
+    message(note,e?.message||"Backtest could not run.","error");
+  }finally{
+    backtestRunning=false;selector.disabled=false;
+    if(userId){
+      try{await loadBacktestEvaluations(userId);}catch{}
+      try{await loadBacktestReadiness(userId);}catch{button.disabled=true;}
+    }else button.disabled=false;
   }
 }
 
@@ -850,7 +889,7 @@ $("run-backtest-button").addEventListener("click", runBacktestEvaluation);
 $("run-strategy-review").addEventListener("click", runStrategyReview);
 $("backtest-symbol").addEventListener("change", async () => {
   const {data:{user}}=await supabase.auth.getUser();
-  if(user){try{await loadBacktestCostEditor(user.id);await loadBacktestReadiness(user.id);}catch(e){message($("backtest-cost-message"),e.message,"error");}}
+  if(user){try{await loadBacktestCostEditor(user.id);await loadBacktestReadiness(user.id);await loadBacktestEvaluations(user.id);}catch(e){message($("backtest-cost-message"),e.message,"error");}}
 });
 
 $("demo-diagnostic-form").addEventListener("submit", queueDemoDiagnosticOrder);

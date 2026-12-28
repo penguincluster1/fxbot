@@ -1,5 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 
+const EVALUATOR_VERSION = "bounded-history-v2";
 const SYMBOLS = ["EURUSD"];
 const MAX_SIGNAL_HISTORY = 250;
 const MIN_TRAIN = 500, MIN_TEST = 100, MIN_HISTORY = MIN_TRAIN + MIN_TEST, MIN_TRADES = 30;
@@ -19,7 +20,6 @@ function signedNum(v: unknown, key: string): number {
   if (v === null || v === undefined || v === "" || !Number.isFinite(n)) throw new Error("invalid_" + key);
   return n;
 }
-function mean(a: number[]) { return a.reduce((s,x)=>s+x,0)/a.length; }
 function rolloverDays(entryTime:string,exitTime:string,multipliers:Record<string,number>={},brokerUtcOffsetSeconds=0) {
   const offsetMs=brokerUtcOffsetSeconds*1000;
   if(!Number.isFinite(offsetMs)||Math.abs(offsetMs)>14*60*60*1000)throw new Error("invalid_broker_utc_offset");
@@ -38,59 +38,88 @@ function rolloverDays(entryTime:string,exitTime:string,multipliers:Record<string
   }
   return total;
 }
-function ema(a: number[], p: number): number | null {
-  if (a.length < p) return null;
-  let v = mean(a.slice(0,p)), alpha = 2/(p+1);
-  for (const x of a.slice(p)) v = alpha*x+(1-alpha)*v;
-  return v;
+// Use indexed, bounded history rather than allocating and mapping arrays on every bar.
+// The EMA seed is still the SMA of the first p closes in this exact history.
+function meanRange(bars:any[],start:number,end:number):number {
+  let sum=0;
+  for(let j=start;j<end;j++)sum+=Number(bars[j].close);
+  return sum/(end-start);
 }
-function atr(bars: any[], point: number, p=14): number | null {
-  if (bars.length < p+1) return null;
-  const xs = bars.slice(-p).map((b:any,i:number)=>{
-    const prev = i ? Number(bars[bars.length-p+i-1].close) : Number(bars[bars.length-p-1].close);
-    return Math.max(Number(b.high)-Number(b.low),Math.abs(Number(b.high)-prev),Math.abs(Number(b.low)-prev));
-  });
-  const v=mean(xs)/point;
+function emaPair(bars:any[],start:number,end:number,p:number):[number,number] {
+  let prev=meanRange(bars,start,start+p);
+  const alpha=2/(p+1);
+  for(let j=start+p;j<end;j++)prev=alpha*Number(bars[j].close)+(1-alpha)*prev;
+  return [alpha*Number(bars[end].close)+(1-alpha)*prev,prev];
+}
+function rsiAt(bars:any[],end:number):number {
+  let gains=0,losses=0;
+  for(let j=end-13;j<=end;j++){
+    const d=Number(bars[j].close)-Number(bars[j-1].close);
+    gains+=Math.max(0,d);losses+=Math.max(0,-d);
+  }
+  const g=gains/14,l=losses/14;
+  return l===0?100:100-100/(1+g/l);
+}
+function atrAt(bars:any[],end:number,point:number):number|null {
+  let total=0;
+  for(let j=end-13;j<=end;j++){
+    const b=bars[j],prev=Number(bars[j-1].close);
+    total+=Math.max(Number(b.high)-Number(b.low),Math.abs(Number(b.high)-prev),Math.abs(Number(b.low)-prev));
+  }
+  const v=(total/14)/point;
   return Number.isFinite(v)&&v>0?v:null;
 }
-function signalFor(name:string,bars:any[],point:number):any|null {
-  const c=bars.map(b=>Number(b.close)), a=atr(bars,point);
-  if (!a) return null;
-  if (name==="sma_10_30_atr" && c.length>=32) {
-    const f=mean(c.slice(-10)), s=mean(c.slice(-30)), fp=mean(c.slice(-11,-1)), sp=mean(c.slice(-31,-1));
-    if(fp<=sp&&f>s)return {side:"buy",sl:a*1.5,tp:a*2};
-    if(fp>=sp&&f<s)return {side:"sell",sl:a*1.5,tp:a*2};
+function signalFor(name:string,bars:any[],start:number,end:number,point:number):any|null {
+  const length=end-start+1;
+  let side:string|null=null,sl=1.5,tp=2;
+  if(name==="sma_10_30_atr"&&length>=32){
+    const f=meanRange(bars,end-9,end+1),s=meanRange(bars,end-29,end+1);
+    const fp=meanRange(bars,end-10,end),sp=meanRange(bars,end-30,end);
+    if(fp<=sp&&f>s)side="buy";
+    else if(fp>=sp&&f<s)side="sell";
+  }else if(name==="ema_8_21_atr"&&length>=36){
+    const [f,fp]=emaPair(bars,start,end,8),[s,sp]=emaPair(bars,start,end,21);
+    if(fp<=sp&&f>s)side="buy";
+    else if(fp>=sp&&f<s)side="sell";
+  }else if(name==="rsi_14_reentry"&&length>=17){
+    const now=rsiAt(bars,end),prev=rsiAt(bars,end-1);
+    if(prev<30&&now>=30)side="buy";
+    else if(prev>70&&now<=70)side="sell";
+    sl=1.25;tp=1.5;
+  }else if(name==="ema_rsi_pullback_atr"&&length>=65){
+    // No EMA calculation is needed unless RSI crosses one of the original thresholds.
+    const now=rsiAt(bars,end),prev=rsiAt(bars,end-1);
+    const buy=prev<40&&now>=40,sell=prev>60&&now<=60;
+    if(!buy&&!sell)return null;
+    const [fast,prevFast]=emaPair(bars,start,end,20),[slow,prevSlow]=emaPair(bars,start,end,50);
+    const close=Number(bars[end].close);
+    if(buy&&fast>slow&&prevFast>=prevSlow&&close>slow)side="buy";
+    else if(sell&&fast<slow&&prevFast<=prevSlow&&close<slow)side="sell";
+    sl=1;tp=1.5;
   }
-  if(name==="ema_8_21_atr"&&c.length>=36) {
-    const f=ema(c,8)!,s=ema(c,21)!,fp=ema(c.slice(0,-1),8)!,sp=ema(c.slice(0,-1),21)!;
-    if(fp<=sp&&f>s)return {side:"buy",sl:a*1.5,tp:a*2};
-    if(fp>=sp&&f<s)return {side:"sell",sl:a*1.5,tp:a*2};
-  }
-  if(name==="rsi_14_reentry"&&c.length>=17) {
-    const rsi=(v:number[])=>{const d=v.slice(1).map((x,i)=>x-v[i]).slice(-14);const g=mean(d.map(x=>Math.max(0,x))),l=mean(d.map(x=>Math.max(0,-x)));return l===0?100:100-100/(1+g/l);};
-    const now=rsi(c),prev=rsi(c.slice(0,-1));
-    if(prev<30&&now>=30)return {side:"buy",sl:a*1.25,tp:a*1.5};
-    if(prev>70&&now<=70)return {side:"sell",sl:a*1.25,tp:a*1.5};
-  }
-  // Trend-aligned pullback: EMA20/50 establish direction; RSI re-entry confirms momentum.
-  if(name==="ema_rsi_pullback_atr"&&c.length>=65) {
-    const fast=ema(c,20)!,slow=ema(c,50)!,prevFast=ema(c.slice(0,-1),20)!,prevSlow=ema(c.slice(0,-1),50)!;
-    const nowRsi=(v:number[])=>{const d=v.slice(1).map((x,i)=>x-v[i]).slice(-14);const g=mean(d.map(x=>Math.max(0,x))),l=mean(d.map(x=>Math.max(0,-x)));return l===0?100:100-100/(1+g/l);};
-    const now=nowRsi(c),prev=nowRsi(c.slice(0,-1)),close=c[c.length-1];
-    if(fast>slow&&prevFast>=prevSlow&&close>slow&&prev<40&&now>=40)return {side:"buy",sl:a*1.0,tp:a*1.5};
-    if(fast<slow&&prevFast<=prevSlow&&close<slow&&prev>60&&now<=60)return {side:"sell",sl:a*1.0,tp:a*1.5};
-  }
-  return null;
+  if(!side)return null;
+  const a=atrAt(bars,end,point);
+  return a?{side,sl:a*sl,tp:a*tp}:null;
 }
-function runSegment(bars:any[],warmup:any[],name:string,cost:any,risk:any) {
+function signalLookup(bars:any[],warmup:any[],name:string,point:number) {
+  // At i=0 we need at most 249 preceding candles; once the segment supplies all
+  // 250 bars, no warm-up candles may be included. Avoid slice(-0) (the full array).
+  const prefix=warmup.slice(-(MAX_SIGNAL_HISTORY-1));
+  const history=prefix.concat(bars),offset=prefix.length;
+  const cache:any[]=new Array(bars.length);
+  return (i:number)=>{
+    if(cache[i]===undefined){
+      const end=offset+i,start=Math.max(0,end+1-MAX_SIGNAL_HISTORY);
+      cache[i]=signalFor(name,history,start,end,point);
+    }
+    return cache[i];
+  };
+}
+function runSegment(bars:any[],warmup:any[],name:string,cost:any,risk:any,lookup=signalLookup(bars,warmup,name,cost.point_size)) {
   const trades:any[]=[]; let equity=risk.capital, i=0, signalsDetected=0, minimumLotSkips=0, lastRiskBudget=0, lastMinimumLotRisk=0;
   const point=cost.point_size, tick=cost.tick_size, slip=cost.slippage_points_per_side*point;
   while(i<bars.length-1) {
-    const localStart=Math.max(0,i+1-MAX_SIGNAL_HISTORY);
-    const localBars=bars.slice(localStart,i+1);
-    const warmupNeeded=Math.max(0,MAX_SIGNAL_HISTORY-localBars.length);
-    const history=warmup.slice(-warmupNeeded).concat(localBars);
-    const sig=signalFor(name,history,point);
+    const sig=lookup(i);
     if(!sig){i++;continue;}
     signalsDetected++;
     const e=bars[i+1], spr=e.spread_points*point;
@@ -169,9 +198,11 @@ function evaluate(bars:any[],name:string,cost:any,risk:any) {
     const windowBars=bars.slice(index*WINDOW_SIZE,(index+1)*WINDOW_SIZE);
     const train=windowBars.slice(0,MIN_TRAIN),test=windowBars.slice(MIN_TRAIN);
     const trainingRun=runSegment(train,[],name,cost,risk);
-    const oosRun=runSegment(test,train,name,cost,risk);
+    // Stress changes execution costs only, so both simulations can reuse price signals.
+    const lookup=signalLookup(test,train,name,cost.point_size);
+    const oosRun=runSegment(test,train,name,cost,risk,lookup);
     const stressBars=test.map((b:any)=>({...b,spread_points:b.spread_points+5}));
-    const stressRun=runSegment(stressBars,train,name,stressCost,risk);
+    const stressRun=runSegment(stressBars,train,name,stressCost,risk,lookup);
     trainRuns.push(trainingRun);oosRuns.push(oosRun);stressRuns.push(stressRun);
     const oosMetrics={...oosRun,trades:undefined};
     const stressMetrics={...stressRun,trades:undefined};
@@ -214,7 +245,7 @@ function evaluate(bars:any[],name:string,cost:any,risk:any) {
 async function rest(path:string,service:string,method="GET",body?:unknown) {
   const base=Deno.env.get("SUPABASE_URL")!;
   const res=await fetch(base+"/rest/v1/"+path,{method,headers:{"apikey":service,"Authorization":"Bearer "+service,
-    "Content-Type":"application/json","Prefer":method==="POST"?"return=representation":"count=exact"},body:body?JSON.stringify(body):undefined});
+    "Content-Type":"application/json","Prefer":method==="POST"?"return=minimal":"count=exact"},body:body?JSON.stringify(body):undefined});
   const raw=await res.text();if(!res.ok)throw new Error("database_request_failed_"+res.status+":"+raw.slice(0,300));
   return raw?JSON.parse(raw):[];
 }
@@ -228,7 +259,10 @@ Deno.serve(async(req:Request)=>{
     const userRes=await fetch(base+"/auth/v1/user",{headers:{apikey:anon,Authorization:auth}});
     if(!userRes.ok)return json({error:"invalid_session"},401);
     const user=await userRes.json();if(!user?.id)return json({error:"invalid_session"},401);
-    const payload=await req.json();const symbol=String(payload.symbol||"").toUpperCase();
+    const payload=await req.json();
+    const runId=payload.run_id===undefined?null:String(payload.run_id);
+    if(runId!==null&&!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(runId))return json({error:"invalid_run_id"},400);
+    const symbol=String(payload.symbol||"").toUpperCase();
     if(!SYMBOLS.includes(symbol))return json({error:"unsupported_symbol"},400);
     const allowedStrategies=["sma_10_30_atr","ema_8_21_atr","rsi_14_reentry","ema_rsi_pullback_atr"];
     const requestedStrategy=payload.strategy_key===undefined?null:String(payload.strategy_key);
@@ -272,13 +306,13 @@ Deno.serve(async(req:Request)=>{
     const names=requestedStrategy?[requestedStrategy]:allowedStrategies,results=[];
     for(const key of names){
       const result=evaluate(bars,key,cost,risk);
-      const metrics={...result,account_currency:"USD",allocation_usd:allocation,cost_profile_updated_at:costRow.updated_at,
+      const metrics={...result,evaluator_version:EVALUATOR_VERSION,run_id:runId,account_currency:"USD",allocation_usd:allocation,cost_profile_updated_at:costRow.updated_at,
         data_candles:bars.length,first_candle:bars[0].candle_open,last_candle:bars[bars.length-1].candle_open,
         assumptions:"M5 OHLC bid bars; next-bar entries; conservative stop-first when SL and TP touch same bar; estimated costs; rolling walk-forward OOS folds"};
       await rest("strategy_evaluations",service,"POST",[{user_id:user.id,symbol,timeframe:"M5",strategy_key:key,
         score:null,sample_trades:result.out_of_sample.metrics.trade_count,metrics,
         tested_from:bars[0].candle_open,tested_to:bars[bars.length-1].candle_open,status:"complete"}]);
-      results.push({strategy_key:key,...result});
+      results.push({strategy_key:key,evaluator_version:EVALUATOR_VERSION,run_id:runId,...result});
     }
     return json({symbol,candles:bars.length,execution_enabled:false,results});
   }catch(e){return json({error:String(e?.message||e)},400);}
