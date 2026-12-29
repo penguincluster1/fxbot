@@ -1,5 +1,5 @@
 #property strict
-#property version   "0.110"
+#property version   "0.120"
 #property description "FXBot FBS-Demo bridge. Executes only server-issued, risk-checked demo commands; live trading is forbidden."
 #include <Trade/Trade.mqh>
 
@@ -125,6 +125,45 @@ bool PostJson(const string path,const string payload)
    return true;
 }
 
+// Conservative risk of all existing FXBot EURUSD positions to their stop,
+// taking the larger loss from entry or present executable price. Includes a
+// ten-point adverse exit reserve; server adds configured cost allowances.
+bool ReadFxExposure(int &count,double &stop_risk,double &total_volume,double &margin_used,int &pending)
+{
+   count=PositionsTotal();
+   pending=OrdersTotal();
+   stop_risk=0.0;
+   total_volume=0.0;
+   margin_used=AccountInfoDouble(ACCOUNT_MARGIN);
+   if(!MathIsValidNumber(margin_used) || margin_used<0) return false;
+   for(int i=0;i<count;i++)
+   {
+      if(PositionGetTicket(i)==0 || PositionGetString(POSITION_SYMBOL)!="EURUSD" ||
+         PositionGetInteger(POSITION_MAGIC)!=661218) return false;
+      long type=PositionGetInteger(POSITION_TYPE);
+      double volume=PositionGetDouble(POSITION_VOLUME), entry=PositionGetDouble(POSITION_PRICE_OPEN);
+      double stop=PositionGetDouble(POSITION_SL);
+      double point=SymbolInfoDouble("EURUSD",SYMBOL_POINT);
+      MqlTick tick;
+      if((type!=POSITION_TYPE_BUY && type!=POSITION_TYPE_SELL) ||
+         !MathIsValidNumber(volume) || !MathIsValidNumber(entry) || !MathIsValidNumber(stop) ||
+         volume<=0 || entry<=0 || stop<=0 || point<=0 ||
+         !SymbolInfoTick("EURUSD",tick) || tick.bid<=0 || tick.ask<tick.bid) return false;
+      bool buy=(type==POSITION_TYPE_BUY);
+      double mark=(buy?tick.bid:tick.ask), adverse_stop=stop+(buy?-10.0:10.0)*point;
+      if(adverse_stop<=0 || (buy && stop>=mark) || (!buy && stop<=mark)) return false;
+      ENUM_ORDER_TYPE kind=(buy?ORDER_TYPE_BUY:ORDER_TYPE_SELL);
+      double entry_result=0.0, mark_result=0.0;
+      if(!OrderCalcProfit(kind,"EURUSD",volume,entry,adverse_stop,entry_result) ||
+         !OrderCalcProfit(kind,"EURUSD",volume,mark,adverse_stop,mark_result) ||
+         !MathIsValidNumber(entry_result) || !MathIsValidNumber(mark_result)) return false;
+      stop_risk+=MathMax(0.0,MathMax(-entry_result,-mark_result));
+      total_volume+=volume;
+   }
+   return count==PositionsTotal() && pending==OrdersTotal() &&
+          MathIsValidNumber(stop_risk) && MathIsValidNumber(total_volume);
+}
+
 void SendHeartbeat()
 {
    string server=AccountInfoString(ACCOUNT_SERVER);
@@ -138,6 +177,14 @@ void SendHeartbeat()
       AccountInfoDouble(ACCOUNT_EQUITY),PositionsTotal(),demo?"true":"false",
       expected?"true":"false",TerminalInfoInteger(TERMINAL_CONNECTED)?"true":"false",TimeGMT());
    payload=StringSubstr(payload,0,StringLen(payload)-1)+StringFormat(",\"market_diagnostic\":{\"selected\":%d,\"valid\":%d,\"result\":%d,\"error\":%d,\"bytes\":%d,\"observed_at\":%I64d}}",g_market_selected,g_market_valid,g_market_result,g_market_error,g_market_bytes,g_market_diag_time);
+   int exposure_count=0,pending=0;
+   double stop_risk=0,open_volume=0,margin_used=0;
+   bool exposure_ok=ReadFxExposure(exposure_count,stop_risk,open_volume,margin_used,pending);
+   bool hedging=(AccountInfoInteger(ACCOUNT_MARGIN_MODE)==ACCOUNT_MARGIN_MODE_RETAIL_HEDGING);
+   // Use a distinct snapshot count; ingest verifies it matches open_positions.
+   payload=StringSubstr(payload,0,StringLen(payload)-1)+StringFormat(",\"execution_protocol\":2,\"hedging_supported\":%s,\"exposure_valid\":%s,\"exposure_count\":%d,\"pending_orders\":%d,\"open_stop_risk_usd\":%.8f,\"open_fxbot_volume\":%.8f,\"account_margin_used\":%.8f,\"exposure_observed_at\":%I64d}",
+      hedging?"true":"false",exposure_ok?"true":"false",exposure_count,pending,
+      exposure_ok?stop_risk:0.0,exposure_ok?open_volume:0.0,exposure_ok?margin_used:0.0,TimeGMT());
    PostJson("/mt5/heartbeat",payload);
 }
 
@@ -455,9 +502,19 @@ void ExecuteDemoCommand(const string response)
       RejectExecution(order_id,claim_token,"terminal_or_account_trading_disabled");
       return;
    }
-   if(PositionsTotal()>0 || OrdersTotal()>0)
+   // Missing capability fields mean the older one-position protocol.
+   bool portfolio=(JsonValue(response,"order_purpose")=="experiment" &&
+                   JsonValue(response,"execution_protocol")=="2");
+   int position_limit=(portfolio?(int)StringToInteger(JsonValue(response,"max_open_positions")):1);
+   if(position_limit<1 || position_limit>5 ||
+      (position_limit>1 && AccountInfoInteger(ACCOUNT_MARGIN_MODE)!=ACCOUNT_MARGIN_MODE_RETAIL_HEDGING))
    {
-      RejectExecution(order_id,claim_token,"existing_position_or_pending_order");
+      RejectExecution(order_id,claim_token,"invalid_position_limit_or_netting_account");
+      return;
+   }
+   if(PositionsTotal()>=position_limit || OrdersTotal()>0)
+   {
+      RejectExecution(order_id,claim_token,"maximum_positions_or_pending_order");
       return;
    }
    if(!SymbolSelect(symbol,true) || SymbolInfoInteger(symbol,SYMBOL_TRADE_MODE)!=SYMBOL_TRADE_MODE_FULL)
@@ -534,6 +591,53 @@ void ExecuteDemoCommand(const string response)
    {
       RejectExecution(order_id,claim_token,"margin_exceeds_free_margin_or_allocation");
       return;
+   }
+
+   if(portfolio)
+   {
+      int existing_count=0,pending=0;
+      double existing_risk=0,existing_volume=0,used_margin=0;
+      double risk_cap=StringToDouble(JsonValue(response,"portfolio_risk_budget"));
+      double per_trade_cap=StringToDouble(JsonValue(response,"per_trade_total_budget"));
+      double allocation=StringToDouble(JsonValue(response,"portfolio_margin_limit"));
+      double baseline=StringToDouble(JsonValue(response,"day_start_equity"));
+      double daily_budget=StringToDouble(JsonValue(response,"daily_loss_limit_usd"));
+      double open_cost=StringToDouble(JsonValue(response,"open_cost_per_lot"));
+      double new_cost=StringToDouble(JsonValue(response,"new_cost_per_lot"));
+      double commission=StringToDouble(JsonValue(response,"commission_per_lot"));
+      double slippage=StringToDouble(JsonValue(response,"slippage_points_per_side"));
+      if(risk_cap<=0 || per_trade_cap<=0 || allocation<=0 || baseline<=0 || daily_budget<=0 ||
+         JsonValue(response,"open_cost_per_lot")=="" || JsonValue(response,"new_cost_per_lot")=="" ||
+         JsonValue(response,"commission_per_lot")=="" || JsonValue(response,"slippage_points_per_side")=="" ||
+         open_cost<0 || new_cost<0 || commission<0 || slippage<0 ||
+         !ReadFxExposure(existing_count,existing_risk,existing_volume,used_margin,pending) ||
+         existing_count>=position_limit || pending!=0)
+      {
+         RejectExecution(order_id,claim_token,"local_portfolio_exposure_unavailable");
+         return;
+      }
+      // Reprice additional costs at current broker tick loss and spread;
+      // use at least the server allowance, even if the spread narrowed.
+      double tick_size=SymbolInfoDouble(symbol,SYMBOL_TRADE_TICK_SIZE);
+      double tick_value=SymbolInfoDouble(symbol,SYMBOL_TRADE_TICK_VALUE_LOSS);
+      if(tick_size<=0 || tick_value<=0 || !MathIsValidNumber(tick_value))
+      {
+         RejectExecution(order_id,claim_token,"local_portfolio_cost_unavailable");
+         return;
+      }
+      open_cost=MathMax(open_cost,(spread+MathMax(0.0,slippage-10.0))*point/tick_size*tick_value+commission);
+      new_cost=MathMax(new_cost,(spread+slippage+MathMax(0.0,slippage-10.0))*point/tick_size*tick_value+commission);
+      double new_risk=MathAbs(estimated_profit)+volume*new_cost;
+      double local_remaining=daily_budget-MathMax(0.0,baseline-AccountInfoDouble(ACCOUNT_EQUITY));
+      double combined_risk=existing_risk+existing_volume*open_cost+new_risk;
+      if(!MathIsValidNumber(combined_risk) || new_risk>per_trade_cap+0.000001 ||
+         combined_risk>MathMin(risk_cap,local_remaining)+0.000001 ||
+         used_margin+required_margin>allocation ||
+         PositionsTotal()!=existing_count || OrdersTotal()!=0)
+      {
+         RejectExecution(order_id,claim_token,"local_portfolio_risk_or_margin_exceeded");
+         return;
+      }
    }
 
    string comment="FXB"+StringSubstr(client_order_id,0,24);

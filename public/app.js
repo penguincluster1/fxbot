@@ -177,18 +177,38 @@ function summarizeExperiment(orders){
     slippage:slippage.length?slippage.reduce((sum,x)=>sum+Number(x.adverse_entry_slippage_pips),0)/slippage.length:null};
 }
 function experimentReason(reason){return String(reason||"unknown").replaceAll("_"," ");}
+function experimentCapacity(settings,broker,now=Date.now()){
+  const max=Number(settings?.max_open_positions);
+  if(!Number.isInteger(max)||max<1||max>5)return "Saved position limit unavailable.";
+  const prefix="Saved limit: "+max+" · ";
+  if(!broker||broker.broker_server!=="FBS-Demo"||broker.environment!=="demo"||broker.connection_status!=="connected"||!broker.terminal_connected||
+    !Number.isFinite(Date.parse(broker.last_heartbeat_at))||now-Date.parse(broker.last_heartbeat_at)>45000)
+    return prefix+"awaiting connected FBS-Demo terminal.";
+  const count=Number(broker.open_positions);
+  if(broker.open_positions==null||!Number.isInteger(count)||count<0)return prefix+"position count unavailable.";
+  if(Number(broker.execution_protocol)!==2)
+    return prefix+"current capacity "+Math.min(1,max)+" · "+count+" open · update FXBotBridge to v0.120 for multiple positions.";
+  const observed=Date.parse(broker.exposure_observed_at);
+  if(!broker.exposure_valid||!Number.isFinite(observed)||now-observed>15000||observed>now+1000)
+    return prefix+count+" open · new orders blocked until portfolio exposure is verified.";
+  const limit=broker.hedging_supported?max:Math.min(1,max);
+  return prefix+"effective limit "+limit+" · "+count+" open"+(broker.hedging_supported?"":" · netting account (single position)")+
+    (Number(broker.pending_orders)>0?" · pending order requires reconciliation":count>=limit?" · limit reached":" · subject to risk and margin checks");
+}
 async function loadExperiment(userId){
   const body=$("experiment-trade-rows");if(!body)return;
-  const [settings,performance,reviews]=await Promise.all([
-    supabase.from("bot_settings").select("experimental_demo_enabled,mode,environment,live_trading_enabled,starting_balance_currency").eq("user_id",userId).maybeSingle(),
+  const [settings,performance,reviews,broker]=await Promise.all([
+    supabase.from("bot_settings").select("experimental_demo_enabled,mode,environment,live_trading_enabled,starting_balance_currency,max_open_positions").eq("user_id",userId).maybeSingle(),
     supabase.from("fxbot_experiment_performance").select("*").eq("user_id",userId).order("created_at",{ascending:false}).limit(100),
-    supabase.from("fxbot_experiment_reviews").select("candle_open,side,outcome,reason,features,observed_at").eq("user_id",userId).order("candle_open",{ascending:false}).limit(25)
+    supabase.from("fxbot_experiment_reviews").select("candle_open,side,outcome,reason,features,observed_at").eq("user_id",userId).order("candle_open",{ascending:false}).limit(25),
+    supabase.from("broker_connections").select("environment,broker_server,connection_status,terminal_connected,last_heartbeat_at,open_positions,execution_protocol,hedging_supported,exposure_valid,exposure_observed_at,pending_orders").eq("user_id",userId).eq("broker","FBS").eq("platform","MT5").maybeSingle()
   ]);
   const s=settings.data,armed=s?.experimental_demo_enabled===true,canStart=s?.mode==="automatic"&&s?.environment==="demo"&&s?.live_trading_enabled===false&&s?.starting_balance_currency==="USD";
   $("experiment-status").textContent=settings.error||!s?"Configuration unavailable":armed&&canStart?"Armed · demo only":armed?"Armed · blocked by configuration":"Paused";
   $("experiment-status").className="tag"+(!settings.error&&armed&&canStart?" green":"");
   $("start-experiment").disabled=Boolean(settings.error)||!canStart||armed;
   $("pause-experiment").disabled=Boolean(settings.error)||!armed;
+  $("experiment-position-capacity").textContent=broker.error?"MT5 position capacity unavailable.":experimentCapacity(s,broker.data);
   if(performance.error){
     for(const id of ["count","winrate","net","drawdown","costs","slippage"])$("experiment-"+id).textContent="—";
     renderExperimentRows(body,[],6,"Experimental performance unavailable."); 

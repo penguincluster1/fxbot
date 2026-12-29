@@ -84,7 +84,22 @@ Deno.serve(async(req:Request)=>{
   const balance=Number(p.balance), equity=Number(p.equity), positions=Number(p.open_positions), connected=p.terminal_connected===true;
   if(p.is_demo!==true||server!=="FBS-Demo"||p.server_matches!==true)return json(403,{error:"demo_account_validation_failed"});
   if(!/^\d{4,20}$/.test(login)||!/^[A-Z]{3}$/.test(currency)||!Number.isFinite(balance)||balance<0||!Number.isFinite(equity)||equity<0||!Number.isInteger(positions)||positions<0||positions>100)return json(400,{error:"invalid_telemetry_fields"});
-  const row={user_id:userId,broker:"FBS",platform:"MT5",environment:"demo",account_login:login,broker_server:"FBS-Demo",broker_company:String(p.company??"FBS Markets Inc.").slice(0,120),account_currency:currency,account_balance:balance,account_equity:equity,open_positions:positions,terminal_connected:connected,connection_status:connected?"connected":"error",last_heartbeat_at:new Date().toISOString(),updated_at:new Date().toISOString()};
+  // Legacy EA heartbeats explicitly clear v2 capability; invalid v2 snapshots
+  // remain v2 but invalid, so the queue never silently assumes zero exposure.
+  const v2=p.execution_protocol===2;
+  const observed=typeof p.exposure_observed_at==="number"?p.exposure_observed_at*1000:NaN;
+  const nonnegative=(v:any)=>typeof v==="number"&&Number.isFinite(v)&&v>=0;
+  const exposureValid=v2&&connected&&currency==="USD"&&p.exposure_valid===true&&
+    typeof p.hedging_supported==="boolean"&&p.exposure_count===positions&&
+    Number.isInteger(p.pending_orders)&&p.pending_orders>=0&&p.pending_orders<=10000&&
+    nonnegative(p.open_stop_risk_usd)&&nonnegative(p.open_fxbot_volume)&&nonnegative(p.account_margin_used)&&
+    Number.isFinite(observed)&&observed<=Date.now()+1000&&observed>Date.now()-15000&&
+    (positions===0?(p.open_fxbot_volume===0&&p.open_stop_risk_usd===0):p.open_fxbot_volume>0);
+  const exposure={execution_protocol:v2?2:1,hedging_supported:v2&&p.hedging_supported===true,
+    exposure_valid:exposureValid,exposure_observed_at:exposureValid?new Date(observed).toISOString():null,
+    open_stop_risk_usd:exposureValid?p.open_stop_risk_usd:null,open_fxbot_volume:exposureValid?p.open_fxbot_volume:null,
+    account_margin_used:exposureValid?p.account_margin_used:null,pending_orders:exposureValid?p.pending_orders:null};
+  const row={...exposure,user_id:userId,broker:"FBS",platform:"MT5",environment:"demo",account_login:login,broker_server:"FBS-Demo",broker_company:String(p.company??"FBS Markets Inc.").slice(0,120),account_currency:currency,account_balance:balance,account_equity:equity,open_positions:positions,terminal_connected:connected,connection_status:connected?"connected":"error",last_heartbeat_at:new Date().toISOString(),updated_at:new Date().toISOString()};
   const res=await fetch(`${base}/rest/v1/broker_connections?on_conflict=user_id,broker,platform`,{method:"POST",headers:{"Content-Type":"application/json","apikey":key,"Authorization":`Bearer ${key}`,"Prefer":"resolution=merge-duplicates,return=minimal"},body:JSON.stringify(row)});
   if(!res.ok){console.error("broker_connections upsert failed",res.status,(await res.text()).slice(0,400));return json(502,{error:"database_write_failed"});}
   // Keep a lightweight equity trail for the server-side daily-loss lockout.

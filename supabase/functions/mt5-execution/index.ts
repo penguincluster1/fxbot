@@ -170,7 +170,7 @@ async function produceExperimentalOrder(userId:string,login:string) {
     p_stop_points:decision.stopPoints,p_target_points:decision.targetPoints,p_features:decision.features
   });
   // Transient quote/heartbeat gaps may recover during this candle.
-  if(!result?.queued&&!["awaiting_fresh_quote","verified_fbs_demo_account_required","experiment_not_armed","candle_already_reviewed"].includes(result?.reason))
+  if(!result?.queued&&!["awaiting_fresh_quote","verified_fbs_demo_account_required","experiment_not_armed","candle_already_reviewed","awaiting_post_fill_exposure","awaiting_verified_portfolio_exposure"].includes(result?.reason))
     await recordExperimentalReview(userId,candle,decision,result??{reason:"queue_unavailable"});
   return {...(result??{queued:false,reason:"queue_unavailable"}),mode:"experimental"};
 }
