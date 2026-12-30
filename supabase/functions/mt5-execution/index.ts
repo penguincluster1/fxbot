@@ -159,7 +159,7 @@ export function evaluateExperimental(bars:any[],point:number,now:number) {
 }
 
 // Two predeclared ATR exit variants. Forward demo outcomes from closed
-// broker-confirmed trades are the feedback; risk and stops never adapt.
+// broker-confirmed trades are the feedback; dashboard risk never adapts.
 const LEARNING_POLICY="exit_feedback_v1";
 function learningArm(rows:any[],side:string,candle:string,userId:string){
   const bucket=((k:string)=>{let h=2166136261;for(let i=0;i<k.length;i++)h=Math.imul(h^k.charCodeAt(i),16777619);return (h>>>0)%100;})(userId+"|"+candle+"|"+LEARNING_POLICY);
@@ -205,6 +205,34 @@ function entryLearningArm(rows:any[],side:string,candle:string,userId:string){
     entry_phase:supported?"evidence_weighted":"collecting_evidence",entry_evidence:supported};
 }
 
+// Initial stop variants only. The existing queue/claim RPCs and local EA
+// recompute risk and margin; this policy cannot change settings or open stops.
+const STOP_POLICY="stop_feedback_v1";
+const STOP_ATR:Record<string,number>={tight:1.0,baseline:1.25,wide:1.5};
+function stopLearningArm(rows:any[],side:string,candle:string,userId:string){
+  const key=userId+"|"+candle+"|"+side+"|"+STOP_POLICY;
+  let h=2166136261;for(let i=0;i<key.length;i++)h=Math.imul(h^key.charCodeAt(i),16777619);
+  const bucket=(h>>>0)%100,comparison=bucket<45;
+  const supported=rows.filter(e=>e.side===side&&["tight","wide"].includes(e.challenger)).map(e=>{
+    const nA=Number(e.baseline_closed),nB=Number(e.challenger_closed),days=Number(e.paired_days);
+    const delta=Number(e.mean_delta_r),sd=Number(e.sd_delta_r),avgB=Number(e.challenger_mean_r);
+    const ddA=Number(e.baseline_max_dd_r),ddB=Number(e.challenger_max_dd_r);
+    if([e.mean_delta_r,e.sd_delta_r,e.challenger_mean_r,e.baseline_max_dd_r,e.challenger_max_dd_r].some(x=>x==null)||
+       ![nA,nB,days,delta,sd,avgB,ddA,ddB].every(Number.isFinite)||
+       nA<20||nB<20||days<5||sd<0||ddA<0||ddB<0)return null;
+    const uncertainty=2.24*sd/Math.sqrt(days); // conservative two-challenger hurdle
+    if(delta<0.05||delta<=uncertainty||avgB<=0||ddB>ddA)return null;
+    return {preferred:e.challenger,baseline_closed:nA,challenger_closed:nB,paired_days:days,
+      delta_r:delta,uncertainty_r:uncertainty,baseline_dd_r:ddA,challenger_dd_r:ddB};
+  }).filter(Boolean).sort((a:any,b:any)=>(b.delta_r-b.uncertainty_r)-(a.delta_r-a.uncertainty_r)||a.preferred.localeCompare(b.preferred))[0]??null;
+  const arm=comparison?(bucket<15?"tight":bucket<30?"baseline":"wide"):(supported?.preferred??"baseline");
+  return {stop_policy:STOP_POLICY,stop_arm:arm,stop_comparison:comparison,
+    stop_phase:supported?"evidence_weighted":"collecting_evidence",stop_evidence:supported,stop_atr:STOP_ATR[arm]};
+}
+function fixedStop(phase:string){
+  return {stop_policy:STOP_POLICY,stop_arm:"baseline",stop_comparison:false,stop_phase:phase,stop_atr:1.25};
+}
+
 async function recordExperimentalReview(userId:string,candle:string,decision:any,result:any){
   // A concurrent successful queue writes its review in the same SQL transaction.
   // Ignore conflicting reviews rather than overwriting a queued order's evidence.
@@ -248,25 +276,39 @@ async function produceExperimentalOrder(userId:string,login:string) {
       }
     }catch(error){
       console.error("experiment_entry_learning_unavailable");
-      Object.assign(decision.features,{entry_arm:"breakout",entry_phase:"feedback_unavailable"});
+      Object.assign(decision.features,{entry_arm:"breakout",entry_comparison:false,entry_phase:"feedback_unavailable"});
     }
   }
   if(!decision.side){
     await recordExperimentalReview(userId,candle,decision,decision);
     return {queued:false,reason:decision.reason,mode:"experimental"};
   }
-  // If feedback is unavailable, keep the established baseline; do not
-  // invent learned results or disable the existing execution path.
+  // Keep all three comparison streams distinct. Entry controls never use
+  // adaptive stops/exits; stop controls use a fixed target, and exit controls
+  // use a fixed stop. Exploitation can use independently supported variants.
+  let stop:any=fixedStop("entry_control");
   if(decision.features.entry_comparison===true){
-    // Isolate entry effects: both comparison arms use identical baseline exit.
     Object.assign(decision.features,{learning_policy:LEARNING_POLICY,learning_arm:"baseline",
       learning_comparison:false,learning_phase:"entry_control",learning_target_atr:1.9});
-  }else try{
-    const stats=await rows("fxbot_learning_summary?user_id=eq."+userId+"&select=scope,arm,comparison_n,comparison_mean_r,comparison_sd_r");
-    const learning=learningArm(stats,decision.side,candle,userId);
-    Object.assign(decision.features,learning);
-    decision.targetPoints=Math.ceil(Number(decision.features.atr_points)*learning.learning_target_atr);
-  }catch(error){console.error("experiment_learning_unavailable");Object.assign(decision.features,{learning_arm:"baseline",learning_phase:"feedback_unavailable"});}
+  }else{
+    try{
+      const evidence=await rows("fxbot_stop_learning_evidence?user_id=eq."+userId+"&select=side,challenger,baseline_closed,challenger_closed,paired_days,mean_delta_r,sd_delta_r,challenger_mean_r,baseline_max_dd_r,challenger_max_dd_r");
+      stop=stopLearningArm(evidence,decision.side,candle,userId);
+    }catch(error){console.error("experiment_stop_learning_unavailable");stop=fixedStop("feedback_unavailable");}
+    if(stop.stop_comparison===true){
+      Object.assign(decision.features,{learning_policy:LEARNING_POLICY,learning_arm:"baseline",
+        learning_comparison:false,learning_phase:"stop_control",learning_target_atr:1.9});
+    }else try{
+      const stats=await rows("fxbot_learning_summary?user_id=eq."+userId+"&select=scope,arm,comparison_n,comparison_mean_r,comparison_sd_r");
+      const learning=learningArm(stats,decision.side,candle,userId);
+      Object.assign(decision.features,learning);
+      decision.targetPoints=Math.ceil(Number(decision.features.atr_points)*learning.learning_target_atr);
+      if(learning.learning_comparison===true)stop=fixedStop("exit_control");
+    }catch(error){console.error("experiment_learning_unavailable");Object.assign(decision.features,{learning_arm:"baseline",learning_phase:"feedback_unavailable"});}
+  }
+  Object.assign(decision.features,stop);
+  decision.stopPoints=Math.ceil(Number(decision.features.atr_points)*stop.stop_atr);
+  decision.features.stop_requested_points=decision.stopPoints;
   const result=await rpc("create_fxbot_experiment_order",{
     p_user_id:userId,p_account_login:login,p_candle_open:candle,p_side:decision.side,
     p_stop_points:decision.stopPoints,p_target_points:decision.targetPoints,p_features:decision.features

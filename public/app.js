@@ -197,14 +197,16 @@ function experimentCapacity(settings,broker,now=Date.now()){
 }
 async function loadExperiment(userId){
   const body=$("experiment-trade-rows");if(!body)return;
-  const [settings,performance,reviews,broker,learning,entryLearning,entryEvidence]=await Promise.all([
+  const [settings,performance,reviews,broker,learning,entryLearning,entryEvidence,stopLearning,stopEvidence]=await Promise.all([
     supabase.from("bot_settings").select("experimental_demo_enabled,mode,environment,live_trading_enabled,starting_balance_currency,max_open_positions").eq("user_id",userId).maybeSingle(),
     supabase.from("fxbot_experiment_performance").select("*").eq("user_id",userId).order("created_at",{ascending:false}).limit(100),
     supabase.from("fxbot_experiment_reviews").select("candle_open,side,outcome,reason,features,observed_at").eq("user_id",userId).order("candle_open",{ascending:false}).limit(25),
     supabase.from("broker_connections").select("environment,broker_server,connection_status,terminal_connected,last_heartbeat_at,open_positions,execution_protocol,hedging_supported,exposure_valid,exposure_observed_at,pending_orders").eq("user_id",userId).eq("broker","FBS").eq("platform","MT5").maybeSingle(),
     supabase.from("fxbot_learning_summary").select("scope,arm,n,wins,net_usd,avg_r,comparison_n,comparison_mean_r,comparison_sd_r").eq("user_id",userId).eq("scope","all"),
     supabase.from("fxbot_entry_learning_summary").select("side,arm,opportunities,closed_trades,waits,blocked_or_no_fill,unresolved,net_usd,comparison_closed").eq("user_id",userId),
-    supabase.from("fxbot_entry_learning_evidence").select("side,baseline_closed,reclaim_closed,paired_days,mean_delta_r,sd_delta_r,baseline_mean_r,reclaim_mean_r").eq("user_id",userId)
+    supabase.from("fxbot_entry_learning_evidence").select("side,baseline_closed,reclaim_closed,paired_days,mean_delta_r,sd_delta_r,baseline_mean_r,reclaim_mean_r").eq("user_id",userId),
+    supabase.from("fxbot_stop_learning_summary").select("side,arm,opportunities,closed_trades,blocked_or_no_fill,unresolved,estimated_stop_hits,net_usd,realized_drawdown_r,comparison_closed").eq("user_id",userId),
+    supabase.from("fxbot_stop_learning_evidence").select("side,challenger,baseline_closed,challenger_closed,paired_days,mean_delta_r,sd_delta_r,challenger_mean_r,baseline_max_dd_r,challenger_max_dd_r").eq("user_id",userId)
   ]);
   const s=settings.data,armed=s?.experimental_demo_enabled===true,canStart=s?.mode==="automatic"&&s?.environment==="demo"&&s?.live_trading_enabled===false&&s?.starting_balance_currency==="USD";
   $("experiment-status").textContent=settings.error||!s?"Configuration unavailable":armed&&canStart?"Armed · demo only":armed?"Armed · blocked by configuration":"Paused";
@@ -255,6 +257,23 @@ async function loadExperiment(userId){
     x.side.toUpperCase()+" / "+(x.arm==="reclaim"?"Pullback reclaim":"Breakout"),x.opportunities,x.closed_trades,x.waits,x.blocked_or_no_fill,x.unresolved,
     x.net_usd==null?"—":money(x.net_usd,"USD"),x.comparison_closed
   ]),8,"No forward entry observations yet.");
+  const stopRows=stopLearning.data||[],stopStats=stopEvidence.data||[];
+  const stopLabel=arm=>arm==="tight"?"Tight (1.0× ATR)":arm==="wide"?"Wide (1.5× ATR)":"Baseline (1.25× ATR)";
+  const stopStatus=side=>{
+    const e=stopStats.filter(x=>x.side===side);
+    const supported=e.filter(x=>[x.mean_delta_r,x.sd_delta_r,x.challenger_mean_r,x.baseline_max_dd_r,x.challenger_max_dd_r].every(v=>v!=null&&Number.isFinite(Number(v)))&&
+      Number(x.baseline_closed)>=20&&Number(x.challenger_closed)>=20&&Number(x.paired_days)>=5&&Number(x.sd_delta_r)>=0&&Number(x.baseline_max_dd_r)>=0&&Number(x.challenger_max_dd_r)>=0&&
+      Number(x.mean_delta_r)>=.05&&Number(x.mean_delta_r)>2.24*Number(x.sd_delta_r)/Math.sqrt(Number(x.paired_days))&&Number(x.challenger_mean_r)>0&&Number(x.challenger_max_dd_r)<=Number(x.baseline_max_dd_r))
+      .sort((a,b)=>(Number(b.mean_delta_r)-2.24*Number(b.sd_delta_r)/Math.sqrt(Number(b.paired_days)))-(Number(a.mean_delta_r)-2.24*Number(a.sd_delta_r)/Math.sqrt(Number(a.paired_days)))||a.challenger.localeCompare(b.challenger))[0];
+    return side.toUpperCase()+": "+(supported?"favors "+stopLabel(supported.challenger):"collecting evidence")+
+      " · "+["tight","wide"].map(arm=>{const x=e.find(y=>y.challenger===arm);return arm+" "+(x?.challenger_closed??0)+"/20 vs baseline "+(x?.baseline_closed??0)+"/20 on "+(x?.paired_days??0)+" paired days";}).join("; ");
+  };
+  $("stop-learning-status").textContent=stopLearning.error||stopEvidence.error?"Stop feedback unavailable; execution falls back to baseline if its read fails.":
+    stopStatus("buy")+" | "+stopStatus("sell")+". Fixed-target comparisons with the original broker risk checks.";
+  renderExperimentRows($("stop-learning-rows"),stopRows.sort((a,b)=>a.side.localeCompare(b.side)||a.arm.localeCompare(b.arm)).map(x=>[
+    x.side.toUpperCase()+" / "+stopLabel(x.arm),x.opportunities,x.closed_trades,x.blocked_or_no_fill,x.unresolved,x.estimated_stop_hits,
+    x.net_usd==null?"—":money(x.net_usd,"USD"),x.realized_drawdown_r==null?"—":Number(x.realized_drawdown_r).toFixed(3),x.comparison_closed
+  ]),9,"No forward stop-loss observations yet.");
   if(reviews.error){$("experiment-latest-review").textContent="Review history unavailable.";renderExperimentRows($("experiment-review-rows"),[],4,"Review history unavailable.");}
   else{
     const data=reviews.data||[];
@@ -263,7 +282,7 @@ async function loadExperiment(userId){
       new Date(x.candle_open).toISOString().slice(0,16).replace("T"," ")+" UTC",
       experimentReason(x.outcome)+(x.side?" · "+x.side.toUpperCase():""),
       experimentReason(x.reason),
-      [x.features?.session?String(x.features.session):null,x.features?.entry_arm?"Entry "+String(x.features.entry_side||"").toUpperCase()+" "+experimentReason(x.features.entry_arm):null,x.features?.entry_phase?experimentReason(x.features.entry_phase):null,x.features?.learning_arm?"Exit "+experimentReason(x.features.learning_arm):null,x.features?.learning_phase?experimentReason(x.features.learning_phase):null,Number.isFinite(Number(x.features?.atr_points))?"ATR "+Number(x.features.atr_points).toFixed(1)+" pts":null,x.features?.minimum_lot_risk_usd!=null?"Minimum risk "+money(x.features.minimum_lot_risk_usd,"USD")+" / budget "+money(x.features.risk_budget_usd,"USD"):null].filter(Boolean).join(" · ")||"—"
+      [x.features?.session?String(x.features.session):null,x.features?.entry_arm?"Entry "+String(x.features.entry_side||"").toUpperCase()+" "+experimentReason(x.features.entry_arm):null,x.features?.entry_phase?experimentReason(x.features.entry_phase):null,x.features?.learning_arm?"Exit "+experimentReason(x.features.learning_arm):null,x.features?.stop_arm?"Stop "+experimentReason(x.features.stop_arm)+" ("+x.features.stop_atr+"× ATR)":null,x.features?.learning_phase?experimentReason(x.features.learning_phase):null,Number.isFinite(Number(x.features?.atr_points))?"ATR "+Number(x.features.atr_points).toFixed(1)+" pts":null,x.features?.minimum_lot_risk_usd!=null?"Minimum risk "+money(x.features.minimum_lot_risk_usd,"USD")+" / budget "+money(x.features.risk_budget_usd,"USD"):null].filter(Boolean).join(" · ")||"—"
     ]),4,"No completed-candle assessments yet.");
   }
 }

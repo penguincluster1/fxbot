@@ -48,7 +48,7 @@ test("entry preferences cannot promote small, uncertain, negative, or unpaired s
 });
 function findUser(side,arm,comp){
  const candle=bars().at(-1).candle_open;
- for(let i=0;i<10000;i++){const user="mock-user-"+i;const x=c.entryLearningArm([],side,candle,user);if(x.entry_arm===arm&&x.entry_comparison===comp)return user;}
+ for(let i=0;i<10000;i++){const user="mock-user-"+i;const x=c.entryLearningArm([],side,candle,user);if(x.entry_arm===arm&&x.entry_comparison===comp&&(comp||!c.stopLearningArm([],side,candle,user).stop_comparison))return user;}
  throw Error("assignment not found");
 }
 async function poll({side="buy",arm="reclaim",comparison=true,reclaimOnly=true}={}){
@@ -64,6 +64,7 @@ async function poll({side="buy",arm="reclaim",comparison=true,reclaimOnly=true}=
     if(t==="broker_connections")return response([{environment:"demo",broker_server:"FBS-Demo",account_login:"12345",account_currency:"USD",account_equity:20000,terminal_connected:true,connection_status:"connected",last_heartbeat_at:new Date(now).toISOString()}]);
     if(t==="market_candles")return response([...fixture].reverse());
     if(t==="market_symbol_snapshots")return response([{point_size:point,captured_at:new Date(now).toISOString(),quote_time:new Date(now).toISOString()}]);
+    if(t==="fxbot_stop_learning_evidence")return response([]);
     if(t==="fxbot_entry_learning_evidence")return response([]);
     if(t==="fxbot_learning_summary"){exitReads++;return response([]);}
     if(t==="fxbot_experiment_reviews"){if(opt.method==="POST"){review=JSON.parse(opt.body);return response({});}return response([]);}
