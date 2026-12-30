@@ -196,6 +196,10 @@ function experimentCapacity(settings,broker,now=Date.now()){
 }
 async function loadExperiment(userId){
   const body=$("experiment-trade-rows");if(!body)return;
+  const motionRequest=Promise.all([
+    supabase.from("fxbot_motion").select("closed_at,session_name,side,samples,mfe,mae,net_realized_pnl").eq("user_id",userId).order("closed_at",{ascending:false}).limit(25),
+    supabase.from("fxbot_session_stats").select("session_name,side,selective").eq("user_id",userId)
+  ]).catch(()=>null);
   const [settings,performance,reviews,broker,learning,entryLearning,entryEvidence,stopLearning,stopEvidence]=await Promise.all([
     supabase.from("bot_settings").select("experimental_demo_enabled,mode,environment,live_trading_enabled,max_open_positions").eq("user_id",userId).maybeSingle(),
     supabase.from("fxbot_experiment_performance").select("*").eq("user_id",userId).order("created_at",{ascending:false}).limit(100),
@@ -284,6 +288,13 @@ async function loadExperiment(userId){
       [x.features?.session?String(x.features.session):null,x.features?.entry_arm?"Entry "+String(x.features.entry_side||"").toUpperCase()+" "+experimentReason(x.features.entry_arm):null,x.features?.entry_phase?experimentReason(x.features.entry_phase):null,x.features?.entry_setup?experimentReason(x.features.entry_setup):null,x.features?.learning_arm?"Exit "+experimentReason(x.features.learning_arm):null,x.features?.stop_arm?"Stop "+experimentReason(x.features.stop_arm)+" ("+x.features.stop_atr+"× ATR)":null,x.features?.learning_phase?experimentReason(x.features.learning_phase):null,Number.isFinite(Number(x.features?.atr_points))?"ATR "+Number(x.features.atr_points).toFixed(1)+" pts":null,x.features?.minimum_lot_risk_usd!=null?"Minimum risk "+money(x.features.minimum_lot_risk_usd,"USD")+" / budget "+money(x.features.risk_budget_usd,"USD"):null].filter(Boolean).join(" · ")||"N/A"
     ]),4,"No completed-candle assessments yet.");
   }
+  const motion=await motionRequest;
+  const selective=(motion?.[1]?.data||[]).filter(x=>x.selective).map(x=>experimentReason(x.session_name)+" "+x.side.toUpperCase());
+  $("session-feedback").textContent=!motion||motion[1].error?"Session feedback unavailable.":selective.length?"Stricter filters active for "+selective.join(", "):"Standard session filters active. Additional filters require 20 trades across at least five completed UTC days per direction and session.";
+  renderExperimentRows($("motion-rows"),(motion?.[0]?.data||[]).map(x=>[
+    new Date(x.closed_at).toISOString().slice(0,19).replace("T"," "),experimentReason(x.session_name||"unknown"),x.side.toUpperCase(),x.samples,x.mfe??"N/A",x.mae??"N/A",money(x.net_realized_pnl,"USD")
+  ]),7,!motion||motion[0].error?"Price movement unavailable.":"No closed trades yet.");
+
 }
 async function setExperimentArmed(value){
   const note=$("experiment-message"),start=$("start-experiment"),pause=$("pause-experiment");

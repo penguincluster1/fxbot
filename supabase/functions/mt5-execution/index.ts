@@ -177,7 +177,7 @@ function learningArm(rows:any[],side:string,candle:string,userId:string){
     const sdA=Number(a?.comparison_sd_r),sdB=Number(b?.comparison_sd_r);
     if(![nA,nB,avgA,avgB,sdA,sdB].every(Number.isFinite)||nA<20||nB<20||a?.comparison_mean_r==null||b?.comparison_mean_r==null||a?.comparison_sd_r==null||b?.comparison_sd_r==null||sdA<0||sdB<0)return null;
     const delta=avgB-avgA,uncertainty=1.96*Math.sqrt(sdA*sdA/nA+sdB*sdB/nB);
-    if(Math.abs(delta)<0.10||Math.abs(delta)<=uncertainty)return null;
+    if(Math.max(avgA,avgB)<=0||Math.abs(delta)<0.10||Math.abs(delta)<=uncertainty)return null;
     return {scope,preferred:delta>0?"short_target":"baseline",baseline_n:nA,challenger_n:nB,delta_r:delta,uncertainty_r:uncertainty};
   };
   const supported=evidence(side)??evidence("all");
@@ -249,6 +249,20 @@ async function recordExperimentalReview(userId:string,candle:string,decision:any
       side:decision.side,outcome:decision.side?"blocked":"no_signal",reason:result.reason,features:{...decision.features,...(result?.risk_budget_usd!==undefined?{risk_budget_usd:result.risk_budget_usd,minimum_lot_risk_usd:result.minimum_lot_risk_usd}: {})}})});
   if(!response.ok)throw new Error("experiment_review_write_failed");
 }
+// Movement can veto a learned preference, never force a promotion or change
+// the fixed comparison assignments. Require sampled, same-side controls.
+function motionSupports(data:any[],kind:string){
+  const stop=kind==="stop";
+  const rows=data.filter(x=>Number(x.samples)>=10&&Number(x.net_realized_pnl)>0&&
+    (stop?x.stop_control&&x.stop_arm==="baseline":x.target_control&&x.target_arm==="baseline")&&
+    (stop?x.mae!=null&&Number(x.stop_pips)>0:x.mfe!=null&&Number(x.target_pips)>0));
+  if(rows.length<10)return false;
+  // Avoid a tight stop if it would cut into many observed baseline wins.
+  if(stop)return rows.filter(x=>Number(x.mae)>=0.8*Number(x.stop_pips)).length/rows.length<0.25;
+  const losses=data.filter(x=>x.target_control&&x.target_arm==="baseline"&&Number(x.samples)>=10&&
+    Number(x.net_realized_pnl)<0&&x.mfe!=null&&Number(x.target_pips)>0);
+  return losses.length>=10&&losses.filter(x=>Number(x.mfe)>=1.6/1.9*Number(x.target_pips)).length/losses.length>=0.2;
+}
 async function produceExperimentalOrder(userId:string,login:string) {
   const [history,quotes]=await Promise.all([
     rows("market_candles?user_id=eq."+userId+"&symbol=eq.EURUSD&timeframe=eq.M5&select=candle_open,open,high,low,close&order=candle_open.desc&limit=100"),
@@ -312,6 +326,18 @@ async function produceExperimentalOrder(userId:string,login:string) {
       decision.targetPoints=Math.ceil(Number(decision.features.atr_points)*learning.learning_target_atr);
       if(learning.learning_comparison===true)stop=fixedStop("exit_control");
     }catch(error){console.error("experiment_learning_unavailable");Object.assign(decision.features,{learning_arm:"baseline",learning_phase:"feedback_unavailable"});}
+  }
+  const checkStop=stop.stop_arm==="tight"&&!stop.stop_comparison;
+  const checkTarget=decision.features.learning_arm==="short_target"&&!decision.features.learning_comparison;
+  if(checkStop||checkTarget){
+    let history:any[]=[];
+    try{history=await rows("fxbot_motion?user_id=eq."+userId+"&side=eq."+decision.side+"&select=samples,net_realized_pnl,stop_control,target_control,stop_arm,target_arm,mfe,mae,target_pips,stop_pips&order=closed_at.desc&limit=500");}
+    catch{console.error("motion_feedback_unavailable");}
+    if(checkStop&&!motionSupports(history,"stop"))stop=fixedStop("awaiting_motion_support");
+    if(checkTarget&&!motionSupports(history,"target")){
+      Object.assign(decision.features,{learning_arm:"baseline",learning_target_atr:1.9,learning_phase:"awaiting_motion_support"});
+      decision.targetPoints=Math.ceil(1.9*Number(decision.features.atr_points));
+    }
   }
   Object.assign(decision.features,stop);
   decision.stopPoints=Math.ceil(Number(decision.features.atr_points)*stop.stop_atr);

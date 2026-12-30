@@ -106,6 +106,10 @@
         <p class="muted" id="stop-learning-status">Waiting for broker-confirmed stop-loss observations.</p>
         <div class="table-wrap"><table class="market-table"><thead><tr><th>Direction / initial stop</th><th>Opportunities</th><th>Closed</th><th>Blocked / no fill</th><th>Unresolved</th><th>Estimated stop exits</th><th>Net P/L</th><th>Realised drawdown (R)</th><th>Comparison closes</th></tr></thead><tbody id="stop-learning-rows"><tr><td colspan="9">No forward stop-loss observations yet.</td></tr></tbody></table></div>
         <p class="muted">Initial stop only; existing positions are never changed by learning. Stop exits are inferred from broker prices and are not definitive exit reasons.</p>
+        <h3>Price movement during closed trades</h3>
+        <p class="muted">Best and worst movement in pips from entry, using sampled EURUSD bid or ask prices and the exit fill. Quotes between samples may be missed. N/A means no samples.</p>
+        <p id="session-feedback" class="muted"></p>
+        <div class="table-wrap"><table class="market-table"><thead><tr><th>Closed (UTC)</th><th>Session</th><th>Side</th><th>Samples</th><th>Favorable (MFE)</th><th>Adverse (MAE)</th><th>Net P/L</th></tr></thead><tbody id="motion-rows"></tbody></table></div>
         <h3>Latest completed-candle decisions</h3>
         <p id="experiment-latest-review" class="muted">Waiting for the first assessment.</p>
         <div class="table-wrap"><table class="market-table"><thead><tr><th>M5 candle (UTC)</th><th>Decision</th><th>Reason</th><th>Measured context</th></tr></thead><tbody id="experiment-review-rows"><tr><td colspan="4">No experimental reviews yet.</td></tr></tbody></table></div>

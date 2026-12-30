@@ -120,3 +120,15 @@ test("continuation-only setups work in both directions without a new pullback",(
     assert.ok(chosen.some(x=>x.entry_comparison&&x.entry_arm==="breakout"));
   }
 });
+
+test("sampled path gates tighter stops and short targets independently",()=>{
+ const win={samples:15,net_realized_pnl:2,stop_control:true,stop_arm:"baseline",mae:1,stop_pips:4};
+ const wins=Array(10).fill(win);
+ assert.equal(c.motionSupports(wins,"stop"),true);
+ assert.equal(c.motionSupports(wins.map(x=>({...x,mae:3.5})),"stop"),false);
+ const target={samples:15,target_control:true,target_arm:"baseline",target_pips:5,mfe:5};
+ const data=Array.from({length:20},(_,i)=>({...target,net_realized_pnl:i<10?1:-1}));
+ assert.equal(c.motionSupports(data,"target"),true);
+ assert.equal(c.motionSupports(data.map(x=>({...x,mfe:2})),"target"),false);
+ assert.equal(c.motionSupports(data.map(x=>({...x,samples:0})),"target"),false);
+});
