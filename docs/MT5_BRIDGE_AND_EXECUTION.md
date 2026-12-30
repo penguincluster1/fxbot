@@ -4,12 +4,12 @@
 
 The current adapter consists of:
 
-- `mt5/FXBotBridge.mq5` — MT5 Expert Advisor, telemetry producer and guarded demo order submitter.
-- `server/bridge.py` — loopback-only HTTP receiver/proxy.
-- `server/fxbot-bridge.service` — systemd unit.
-- `supabase/functions/mt5-telemetry` — telemetry ingestion.
-- `supabase/functions/mt5-execution` — command generation, polling and result handling.
-- `claim_fxbot_demo_order` and `report_fxbot_demo_order` — SQL lease/report functions.
+- `mt5/FXBotBridge.mq5`: MT5 Expert Advisor, telemetry producer and guarded demo order submitter.
+- `server/bridge.py`: loopback-only HTTP receiver/proxy.
+- `server/fxbot-bridge.service`: systemd unit.
+- `supabase/functions/mt5-telemetry`: telemetry ingestion.
+- `supabase/functions/mt5-execution`: command generation, polling and result handling.
+- `claim_fxbot_demo_order` and `report_fxbot_demo_order`: SQL lease/report functions.
 
 This is one execution path. Do not add a parallel order queue or second MT5 adapter for diagnostics.
 
@@ -120,7 +120,7 @@ The diagnostic order is limited to EURUSD, FBS-Demo, USD account/allocation, one
 - Strategy-driven orders remain blocked when no strategy evaluation is marked `eligible_for_demo_forward_test`.
 
 
-## Verified demo execution record — 2026-12-24
+## Verified demo execution record: 2026-12-24
 
 The first confirmed diagnostic execution on the connected FBS-Demo account completed end-to-end:
 

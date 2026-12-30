@@ -4,13 +4,13 @@ This directory describes the **implemented repository as it exists today**. It i
 
 ## Read in this order
 
-1. [System architecture](SYSTEM_ARCHITECTURE.md) — components and data flow.
-2. [Dashboard guide](DASHBOARD_USER_GUIDE.md) — what the current web interface does.
-3. [MT5 bridge and execution](MT5_BRIDGE_AND_EXECUTION.md) — terminal setup, telemetry, command lifecycle and execution gates.
-4. [Risk and strategy research](RISK_AND_STRATEGY.md) — sizing, safeguards, strategies and research limitations.
-5. [Data model](DATA_MODEL.md) — Supabase tables, responsibilities and security boundaries.
-6. [Deployment and operations](DEPLOYMENT_AND_OPERATIONS.md) — Cloudflare, GitHub Actions, Supabase and VM operations.
-7. [Troubleshooting](TROUBLESHOOTING.md) — common symptoms and safe diagnostic steps.
+1. [System architecture](SYSTEM_ARCHITECTURE.md): components and data flow.
+2. [Dashboard guide](DASHBOARD_USER_GUIDE.md): what the current web interface does.
+3. [MT5 bridge and execution](MT5_BRIDGE_AND_EXECUTION.md): terminal setup, telemetry, command lifecycle and execution gates.
+4. [Risk and strategy research](RISK_AND_STRATEGY.md): sizing, safeguards, strategies and research limitations.
+5. [Data model](DATA_MODEL.md): Supabase tables, responsibilities and security boundaries.
+6. [Deployment and operations](DEPLOYMENT_AND_OPERATIONS.md): Cloudflare, GitHub Actions, Supabase and VM operations.
+7. [Troubleshooting](TROUBLESHOOTING.md): common symptoms and safe diagnostic steps.
 
 ## Current system snapshot
 

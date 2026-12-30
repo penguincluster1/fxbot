@@ -8,10 +8,10 @@ Open the deployed FXBot dashboard and sign in or create an account using Supabas
 
 The dashboard separates:
 
-- **Configured demo allocation** — the operator-defined cap used for risk sizing/margin checks.
-- **FBS demo balance/equity** — broker-reported account values in the account's actual currency.
-- **Open positions** — latest MT5 telemetry count.
-- **Broker connection** — FBS MT5 server, account identity, terminal handshake and heartbeat freshness.
+- **Configured demo allocation**: the operator-defined cap used for risk sizing/margin checks.
+- **FBS demo balance/equity**: broker-reported account values in the account's actual currency.
+- **Open positions**: latest MT5 telemetry count.
+- **Broker connection**: FBS MT5 server, account identity, terminal handshake and heartbeat freshness.
 
 Do not treat the configured allocation as a deposit into the FBS account. The broker balance can be much larger or smaller; risk sizing uses the lesser of configured allocation and broker equity where the execution SQL does so.
 
@@ -19,7 +19,7 @@ Do not treat the configured allocation as a deposit into the FBS account. The br
 
 The current interface exposes preferred mode, configured allocation and currency, risk per trade, daily loss lockout and maximum open positions, including automatic limit options where shown.
 
-Saving a preferred mode does not, by itself, arm execution. The execution backend also checks the separate `auto_trading_enabled` flag and other safeguards. Never infer that a dashboard label of “Automatic” means an order will be sent.
+Saving a preferred mode does not, by itself, arm execution. The execution backend also checks the separate `auto_trading_enabled` flag and other safeguards. Never infer that a dashboard label of "Automatic" means an order will be sent.
 
 The current system is demo-only. Live trading must remain disabled.
 
@@ -50,9 +50,9 @@ This control intentionally bypasses strategy-performance eligibility only for a 
 
 Use **Review current market** to evaluate the latest completed EURUSD M5 candles. The output can be:
 
-- Candidate signal — strategy conditions triggered on the latest completed bar.
-- No trigger — data is usable but the rule did not trigger.
-- Filtered — data or market conditions failed a prerequisite.
+- Candidate signal: strategy conditions triggered on the latest completed bar.
+- No trigger: data is usable but the rule did not trigger.
+- Filtered: data or market conditions failed a prerequisite.
 
 This is a research view only. The dashboard explicitly reports that no order was placed by this action.
 
@@ -68,11 +68,11 @@ The current HTML interface is not a full broker terminal. Do not assume it has c
 
 ## Safe interpretation
 
-- “Connected” means telemetry/heartbeat is current; it is not a guarantee that every order will be accepted.
-- “Candidate” is not an order.
-- “Queued” is not a broker submission.
-- “Submitted” is not a confirmed fill.
-- “Filled” must still be reconciled against broker deals and positions.
+- "Connected" means telemetry/heartbeat is current; it is not a guarantee that every order will be accepted.
+- "Candidate" is not an order.
+- "Queued" is not a broker submission.
+- "Submitted" is not a confirmed fill.
+- "Filled" must still be reconciled against broker deals and positions.
 - A strategy evaluation marked not validated is not eligible for automatic strategy-driven demo orders.
 
 
@@ -85,7 +85,7 @@ For the panel to populate, compile the latest `mt5/FXBotBridge.mq5` in MetaEdito
 
 ## Automatic demo experiment
 
-Select and save Automatic (demo only) and USD in Trading configuration, then use **Automatic demo experiment** → **Start demo experiment** or **Pause experiment**. The experiment is a distinct mode, not a validated strategy. It runs server-side when the existing MT5 host polls, even if the dashboard is closed. The panel tracks whether it is armed, the last 25 M5 decisions, and the latest 100 experimental orders with actual reconciled trade outcomes. Pausing prevents new leases; existing positions retain their stops and targets. The panel shows the saved and effective position limits plus the broker open count. With FXBotBridge v0.120 and a verified hedging account, the saved maximum (1–5) applies automatically. Legacy or netting terminals remain limited to one; invalid or stale portfolio exposure blocks new orders. Changing the saved maximum does not close existing positions. Manual diagnostics and validated strategies remain separate.
+Select and save Automatic (demo only) and USD in Trading configuration, then use **Automatic demo experiment** then **Start demo experiment** or **Pause experiment**. The experiment is a distinct mode, not a validated strategy. It runs server-side when the existing MT5 host polls, even if the dashboard is closed. The panel tracks whether it is armed, the last 25 M5 decisions, and the latest 100 experimental orders with actual reconciled trade outcomes. Pausing prevents new leases; existing positions retain their stops and targets. The panel shows the saved and effective position limits plus the broker open count. With FXBotBridge v0.120 and a verified hedging account, the saved maximum (1 to 5) applies automatically. Legacy or netting terminals remain limited to one; invalid or stale portfolio exposure blocks new orders. Changing the saved maximum does not close existing positions. Manual diagnostics and validated strategies remain separate.
 
 The **Adaptive exit learning** section displays broker-confirmed outcomes for both fixed ATR exit variants, and forward comparison sample sizes. The bot uses bounded automatic selection between these two exits only; all dashboard allocations and risk settings remain user-controlled. The comparison is experimental and may not improve results.
 

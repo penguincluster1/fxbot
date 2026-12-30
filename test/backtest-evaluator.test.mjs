@@ -147,10 +147,10 @@ test("dashboard distinguishes confirmed, failed, unrequested and unconfirmed res
   vm.runInContext(app.slice(start,end),ctx);
   const attempt={id:"new",strategies:{ema:"failed",rsi:"running",sma:"saved"}};
   const older={metrics:{run_id:"old"}};
-  assert.equal(ctx.backtestFreshness(older,attempt,"ema"),"Failed · previous result retained");
-  assert.equal(ctx.backtestFreshness(null,attempt,"ema"),"Failed · no saved result");
-  assert.equal(ctx.backtestFreshness(older,attempt,"rsi"),"Not yet confirmed · previous result");
-  assert.equal(ctx.backtestFreshness(older,attempt,"sma"),"Saved response · row not confirmed");
+  assert.equal(ctx.backtestFreshness(older,attempt,"ema"),"Failed | previous result retained");
+  assert.equal(ctx.backtestFreshness(null,attempt,"ema"),"Failed | no saved result");
+  assert.equal(ctx.backtestFreshness(older,attempt,"rsi"),"Not yet confirmed | previous result");
+  assert.equal(ctx.backtestFreshness(older,attempt,"sma"),"Saved response | row not confirmed");
   assert.equal(ctx.backtestFreshness({metrics:{run_id:"new"}},attempt,"ema"),"Saved in latest attempt");
   assert.equal(ctx.backtestFreshness(older,attempt,"pullback"),"Not requested in latest attempt");
 });

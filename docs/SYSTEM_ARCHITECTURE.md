@@ -26,7 +26,7 @@ flowchart TD
 
 ## Components and responsibilities
 
-### 1. Browser dashboard — `public/`
+### 1. Browser dashboard: `public/`
 
 - `index.html` contains the dashboard structure and labels.
 - `styles.css` supplies responsive presentation.

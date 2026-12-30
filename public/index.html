@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#0b1220">
   <meta name="description" content="FXBot demo-first trading control dashboard">
-  <title>FXBot — Trading Control</title>
+  <title>FXBot: Trading Control</title>
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <link rel="stylesheet" href="/styles.css">
   <script type="module" src="/app.js"></script>
@@ -33,9 +33,9 @@
       <div class="user-bar"><div><p class="eyebrow">SIGNED-IN ACCOUNT</p><strong id="user-email"></strong></div><button id="signout-button" class="secondary small-button">Sign out</button></div>
       <section class="metrics" aria-label="Account overview">
         <article class="metric"><span>Configured demo allocation</span><strong id="demo-target">$50.00</strong><small>Risk and margin cap; not broker balance</small></article>
-        <article class="metric"><span>FBS demo balance</span><strong id="broker-balance">—</strong><small>Live MT5 account currency</small></article>
-        <article class="metric"><span>FBS demo equity</span><strong id="broker-equity">—</strong><small>Latest broker-reported equity</small></article>
-        <article class="metric"><span>Open positions</span><strong id="broker-positions">—</strong><small>Current MT5 position count</small></article>
+        <article class="metric"><span>FBS demo balance</span><strong id="broker-balance">N/A</strong><small>Live MT5 account currency</small></article>
+        <article class="metric"><span>FBS demo equity</span><strong id="broker-equity">N/A</strong><small>Latest broker-reported equity</small></article>
+        <article class="metric"><span>Open positions</span><strong id="broker-positions">N/A</strong><small>Current MT5 position count</small></article>
       </section>
       <section class="panel broker-panel">
         <div class="panel-head"><div><p class="eyebrow">BROKER CONNECTION</p><h2>FBS MetaTrader 5</h2></div><span id="broker-status" class="tag">Awaiting first heartbeat</span></div>
@@ -44,7 +44,7 @@
           <div><span>Account environment</span><strong>Demo only</strong></div>
           <div><span>MT5 server</span><strong id="broker-server">FBS-Demo</strong></div>
           <div><span>Terminal handshake</span><strong id="broker-handshake" class="pending-text">Awaiting telemetry</strong></div>
-          <div><span>Account</span><strong id="broker-account">—</strong></div>
+          <div><span>Account</span><strong id="broker-account">N/A</strong></div>
           <div><span>Last heartbeat</span><strong id="broker-last-seen">Not received</strong></div>
         </div>
         <p class="notice">Broker balance and equity are shown in the FBS account currency. The configured allocation is a separate risk and margin cap. Automatic demo orders remain locked until the strategy, broker and risk checks all pass. Live trading is permanently disabled.</p>
@@ -55,8 +55,8 @@
           <form id="settings-form" class="settings-form">
             <label>Preferred operating mode<select id="mode"><option value="manual">Manual</option><option value="approval" selected>Approval required</option><option value="automatic">Automatic (demo only)</option></select></label>
             <label>Configured demo allocation<input id="starting-balance" type="number" min="1" max="1000000" step="0.01" value="50" required></label>
-            <label>Allocation currency<select id="starting-currency"><option value="USD" selected>USD — US Dollar</option><option value="NGN">NGN — Nigerian Naira</option><option value="EUR">EUR — Euro</option><option value="GBP">GBP — Pound Sterling</option></select></label>
-            <label>Risk per trade (%)<input id="risk" type="number" min="0.05" max="5" step="0.05" value="1" required><small>Allowed range: 0.05%–5% per trade.</small></label>
+            <label>Allocation currency<select id="starting-currency"><option value="USD" selected>USD: US Dollar</option><option value="NGN">NGN: Nigerian Naira</option><option value="EUR">EUR: Euro</option><option value="GBP">GBP: Pound Sterling</option></select></label>
+            <label>Risk per trade (%)<input id="risk" type="number" min="0.05" max="5" step="0.05" value="1" required><small>Allowed range: 0.05% to 5% per trade.</small></label>
             <div class="setting-control">
               <label>Daily loss lockout (%)<input id="daily-loss" type="number" min="0.25" max="20" step="0.05" value="4" required></label>
               <label class="auto-toggle"><input id="daily-loss-auto" type="checkbox" checked> Auto</label>
@@ -65,7 +65,7 @@
               <label>Maximum open positions<input id="max-positions" type="number" min="1" max="5" step="1" value="4" required></label>
               <label class="auto-toggle"><input id="max-positions-auto" type="checkbox" checked> Auto</label>
             </div>
-            <div class="notice">Auto rules: daily loss = 4× per-trade risk (minimum 2%, maximum 20%); maximum positions = daily loss ÷ per-trade risk, capped at 5. Uncheck Auto to enter your own limit. Changing risk recalculates every limit still in Auto mode. The allocation caps money used for risk sizing and margin; currency mismatches are rejected until trusted conversion is available.</div>
+            <div class="notice">Auto rules: daily loss = 4x per-trade risk (minimum 2%, maximum 20%); maximum positions = daily loss / per-trade risk, capped at 5. Uncheck Auto to enter your own limit. Changing risk recalculates every limit still in Auto mode. The allocation caps money used for risk sizing and margin; currency mismatches are rejected until trusted conversion is available.</div>
             <button type="submit" id="save-settings">Save configuration</button>
             <p id="settings-message" class="form-message" role="status" aria-live="polite"></p>
           </form>
@@ -83,18 +83,18 @@
       </section>
       <section class="panel market-panel"><div class="panel-head"><div><p class="eyebrow">PAIR SUITABILITY</p><h2>Pairs to monitor</h2></div><span id="pair-recommendation-status" class="tag">Waiting for quotes</span></div><p class="muted">Ranks only supported FX symbols using quote freshness, full broker trade mode and spread of 2.0 pips or less. This is a watchlist filter, not a buy/sell signal.</p><div class="table-wrap"><table class="market-table"><thead><tr><th>Pair</th><th>Spread</th><th>Quote age</th><th>Assessment</th></tr></thead><tbody id="pair-recommendation-rows"><tr><td colspan="4">Waiting for fresh MT5 FX quotes.</td></tr></tbody></table></div><div class="panel-head"><div><p class="eyebrow">HISTORICAL DATA</p><h2>M5 candle collection</h2></div><span id="candle-coverage-status" class="tag">Waiting for MT5 candles</span></div><div class="table-wrap"><table class="market-table"><thead><tr><th>Pair</th><th>Candles</th><th>Oldest</th><th>Latest</th></tr></thead><tbody id="candle-coverage-rows"><tr><td colspan="4">No historical candles yet.</td></tr></tbody></table></div><div class="notice"><strong>Strategy testing:</strong> EURUSD needs at least 600 M5 candles to begin (500 training + one 100-candle out-of-sample fold). Each additional 100 candles adds another distinct out-of-sample fold; up to the latest 5,000 candles are evaluated. and your confirmed research cost assumptions before it can enter testing. No strategy is ranked from incomplete data.</div></section>
       <section class="panel market-panel" id="experimental-demo-panel">
-        <div class="panel-head"><div><h2>Automatic demo experiment</h2></div><span id="experiment-status" class="tag">Loading…</span></div>
+        <div class="panel-head"><div><h2>Automatic demo experiment</h2></div><span id="experiment-status" class="tag">Loading...</span></div>
         <p class="notice">Runs EURUSD M5 trend and pullback confirmation automatically on FBS-Demo. Experimental signals are not historically validated; no live-money orders are allowed. The saved risk, allocation, daily loss and broker checks still apply. The saved Maximum open positions applies after the upgraded MT5 EA verifies hedging capability and portfolio exposure. Older or netting terminals remain limited to one position.</p>
-        <p id="experiment-position-capacity" class="muted" aria-live="polite">Checking MT5 position capacity…</p>
+        <p id="experiment-position-capacity" class="muted" aria-live="polite">Checking MT5 position capacity...</p>
         <div class="auth-actions"><button type="button" id="start-experiment" disabled>Start demo experiment</button><button type="button" id="pause-experiment" class="secondary" disabled>Pause experiment</button></div>
         <p id="experiment-message" class="form-message" role="status" aria-live="polite">Waiting for the saved configuration.</p>
         <div class="performance-summary">
-          <article><span>Closed experiment trades</span><strong id="experiment-count">—</strong></article>
-          <article><span>Win rate</span><strong id="experiment-winrate">—</strong></article>
-          <article><span>Net realised P/L</span><strong id="experiment-net">—</strong></article>
-          <article><span>Realised drawdown (USD)</span><strong id="experiment-drawdown">—</strong></article>
-          <article><span>Commission, swap &amp; fees (net)</span><strong id="experiment-costs">—</strong></article>
-          <article><span>Avg. adverse entry slippage</span><strong id="experiment-slippage">—</strong></article>
+          <article><span>Closed experiment trades</span><strong id="experiment-count">N/A</strong></article>
+          <article><span>Win rate</span><strong id="experiment-winrate">N/A</strong></article>
+          <article><span>Net realised P/L</span><strong id="experiment-net">N/A</strong></article>
+          <article><span>Realised drawdown (USD)</span><strong id="experiment-drawdown">N/A</strong></article>
+          <article><span>Commission, swap &amp; fees (net)</span><strong id="experiment-costs">N/A</strong></article>
+          <article><span>Avg. adverse entry slippage</span><strong id="experiment-slippage">N/A</strong></article>
         </div>
         <p class="muted">Performance is calculated from the latest 100 experimental orders and matched broker deals, not simulations or historical tests. Exit category is inferred from the recorded stop/target and exit price; the EA does not yet send the broker's definitive exit reason.</p>
         <div class="table-wrap"><table class="market-table"><thead><tr><th>Order time</th><th>Side / lots</th><th>Order / trade status</th><th>Entry / exit</th><th>Net P/L</th><th>Exit category / rejection</th></tr></thead><tbody id="experiment-trade-rows"><tr><td colspan="6">No experimental orders yet.</td></tr></tbody></table></div>
@@ -132,8 +132,8 @@
         <div class="panel-head"><div><p class="eyebrow">BROKER-RECONCILED RESULTS</p><h2>Trade performance</h2></div><span id="trade-performance-status" class="tag">Waiting for MT5 deal history</span></div>
         <div class="performance-summary">
           <article><span>Closed trades</span><strong id="trade-performance-count">0</strong></article>
-          <article><span>Win rate</span><strong id="trade-performance-winrate">—</strong></article>
-          <article><span>Net realised P/L</span><strong id="trade-performance-net">—</strong></article>
+          <article><span>Win rate</span><strong id="trade-performance-winrate">N/A</strong></article>
+          <article><span>Net realised P/L</span><strong id="trade-performance-net">N/A</strong></article>
         </div>
         <p class="muted">Results are reconciled from MT5 deal history by broker position identifier. Net realised P/L includes profit, commission, swap and fees. Partial exits remain open until the full position volume is closed; reversals are flagged for review.</p>
         <div class="table-wrap"><table class="market-table"><thead><tr><th>Opened</th><th>Pair</th><th>Side</th><th>Lots</th><th>Avg entry</th><th>Avg exit</th><th>Net P/L</th><th>Status</th></tr></thead><tbody id="trade-performance-rows"><tr><td colspan="8">Waiting for MT5 deal history.</td></tr></tbody></table></div>
@@ -152,10 +152,10 @@
         <form id="backtest-cost-form" class="settings-form">
           <label>Currency pair<select id="backtest-symbol"><option value="EURUSD" selected>EURUSD</option></select></label>
           <div class="broker-details">
-            <div><span>Account currency</span><strong id="backtest-account-currency">—</strong></div>
-            <div><span>Point size / tick size</span><strong id="backtest-point-tick">—</strong></div>
-            <div><span>Tick value (account currency)</span><strong id="backtest-tick-value">—</strong></div>
-            <div><span>Broker lot limits</span><strong id="backtest-lot-limits">—</strong></div>
+            <div><span>Account currency</span><strong id="backtest-account-currency">N/A</strong></div>
+            <div><span>Point size / tick size</span><strong id="backtest-point-tick">N/A</strong></div>
+            <div><span>Tick value (account currency)</span><strong id="backtest-tick-value">N/A</strong></div>
+            <div><span>Broker lot limits</span><strong id="backtest-lot-limits">N/A</strong></div>
             <div><span>MT5 raw swap values / calculation mode</span><strong id="backtest-swap-specification">Waiting for MT5 specification</strong></div>
           </div>
           <div class="grid-two">
@@ -168,13 +168,13 @@
           <button type="submit" id="save-backtest-costs">Save cost profile</button>
           <p id="backtest-cost-message" class="form-message" role="status" aria-live="polite"></p>
         </form>
-        <div class="notice" id="minimum-lot-affordability" role="status" aria-live="polite">Calculating whether the broker minimum lot fits your risk budget…</div>
+        <div class="notice" id="minimum-lot-affordability" role="status" aria-live="polite">Calculating whether the broker minimum lot fits your risk budget...</div>
         <div class="panel-head"><div><p class="eyebrow">EURUSD TESTING GATE</p><h2>Testing eligibility</h2></div></div>
         <div class="table-wrap"><table class="market-table"><thead><tr><th>Pair</th><th>M5 candles</th><th>Cost profile</th><th>Testing gate</th></tr></thead><tbody id="backtest-readiness-rows"><tr><td colspan="4">Checking candle and cost coverage.</td></tr></tbody></table></div>
         <div class="panel-head"><div><p class="eyebrow">OFFLINE WALK-FORWARD</p><h2>Strategy test results</h2></div><button id="run-backtest-button" type="button" disabled>Run backtest for selected pair</button></div><label for="backtest-strategy">Strategy to test</label><select id="backtest-strategy"><option value="all">All four strategies</option><option value="sma_10_30_atr">SMA 10/30</option><option value="ema_8_21_atr">EMA 8/21</option><option value="rsi_14_reentry">RSI 14 re-entry</option><option value="ema_rsi_pullback_atr">EMA/RSI pullback</option></select><p id="backtest-run-message" class="form-message" role="status" aria-live="polite">Testing unlocks when EURUSD has 15,000 completed M5 candles and a confirmed cost profile (three independent 5,000-candle windows; each has 500 warm-up candles and 4,500 out-of-sample candles).</p><div class="table-wrap"><table class="market-table"><thead><tr><th>Pair</th><th>Strategy</th><th>Validation</th><th>Last saved</th><th>Latest attempt (this browser)</th><th>OOS trades</th><th>OOS net</th><th>OOS drawdown</th><th>Trade log / folds</th></tr></thead><tbody id="backtest-results-rows"><tr><td colspan="9">No backtests completed yet.</td></tr></tbody></table></div><p class="notice">Tests use completed M5 bars, explicit broker costs and three non-overlapping historical windows. Each window has 500 warm-up candles and 4,500 out-of-sample candles; equity resets between windows. Every window must pass independently under normal and stressed costs. Expand a result to inspect each window and every OOS trade. Results marked legacy were calculated before the corrected 250-candle history; rerun them before comparing with new results. Eligible results are candidates for demo forward-testing only. No trades are placed and strategy ranking is not automatic.</p>
       </section>
     </section>
-    <footer>FXBot · Demo-first development · Trading involves risk. No returns are guaranteed.</footer>
+    <footer>FXBot | Demo-first development | Trading involves risk. No returns are guaranteed.</footer>
   </main>
 </body>
 </html>

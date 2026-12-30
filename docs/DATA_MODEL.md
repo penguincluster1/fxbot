@@ -40,11 +40,11 @@ The `create_fxbot_demo_diagnostic_order(uuid,text,numeric,numeric)` function cre
 
 Migration `202612180001_demo_execution_command_leases.sql` adds these fields to `trade_orders`:
 
-- `claim_token` — per-claim UUID used to authenticate a result.
-- `claim_expires_at` — short lease deadline (20 seconds at claim time).
-- `claim_account_login` — exact MT5 login the command is assigned to.
-- `execution_attempts` — claim attempt count.
-- `execution_result` — structured broker acknowledgement/fill metadata.
+- `claim_token`: per-claim UUID used to authenticate a result.
+- `claim_expires_at`: short lease deadline (20 seconds at claim time).
+- `claim_account_login`: exact MT5 login the command is assigned to.
+- `execution_attempts`: claim attempt count.
+- `execution_result`: structured broker acknowledgement/fill metadata.
 
 The status constraint includes `queued`, `claimed`, `submitted`, `filled`, `partially_filled`, `rejected`, `cancelled` and `failed`.
 
