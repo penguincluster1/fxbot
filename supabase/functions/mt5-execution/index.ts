@@ -263,6 +263,35 @@ function motionSupports(data:any[],kind:string){
     Number(x.net_realized_pnl)<0&&x.mfe!=null&&Number(x.target_pips)>0);
   return losses.length>=10&&losses.filter(x=>Number(x.mfe)>=1.6/1.9*Number(x.target_pips)).length/losses.length>=0.2;
 }
+function entryContext(bars:any[],point:number,features:any){
+  const side=features.entry_side,dir=side==="buy"?1:-1;
+  const last=bars.at(-1),end=Date.parse(last.candle_open)+300000;
+  const closes=new Map(bars.map(b=>[Date.parse(b.candle_open),Number(b.close)]));
+  function trend(n:number){
+    const boundary=Math.floor(end/(300000*n))*300000*n;
+    const values:number[]=[];
+    for(let i=3*n;i>0;i--){
+      const value=closes.get(boundary-i*300000);
+      if(!Number.isFinite(value))return null;
+      if((i-1)%n===0)values.push(Number(value));
+    }
+    return Math.sign(values[2]-values[0]);
+  }
+  const m15=trend(3),h1=trend(12),atr=Number(features.atr_points)*point;
+  const recent=bars.slice(-13).map(x=>Number(x.close));
+  const path=recent.slice(1).reduce((s,v,i)=>s+Math.abs(v-recent[i]),0);
+  const efficiency=path>0?Math.abs(recent.at(-1)!-recent[0])/path:0;
+  const range=Number(last.high)-Number(last.low);
+  const regime=range>2*atr?"volatile":efficiency<0.2?"ranging":"trending";
+  const prior=bars.slice(-4,-1);
+  const edge=dir===1?Math.max(...prior.map(x=>Number(x.high))):Math.min(...prior.map(x=>Number(x.low)));
+  const wick=dir===1?Number(last.high)-Number(last.close):Number(last.close)-Number(last.low);
+  const weak=features.entry_setup!=="pullback_reclaim"&&(dir*(Number(last.close)-edge)<0.05*atr||wick>0.3*range);
+  const quality_block=m15==null||h1==null?"higher_timeframe_incomplete":
+    m15!==dir||h1!==dir?"higher_timeframe_conflict":regime==="volatile"?"volatility_spike":
+    regime==="ranging"?"range_filter":weak?"weak_breakout":null;
+  return {context_version:"1",m15,h1,regime,efficiency,quality_block};
+}
 async function produceExperimentalOrder(userId:string,login:string) {
   const [history,quotes]=await Promise.all([
     rows("market_candles?user_id=eq."+userId+"&symbol=eq.EURUSD&timeframe=eq.M5&select=candle_open,open,high,low,close&order=candle_open.desc&limit=100"),
@@ -300,6 +329,7 @@ async function produceExperimentalOrder(userId:string,login:string) {
       Object.assign(decision.features,{entry_arm:"breakout",entry_comparison:false,entry_phase:"feedback_unavailable"});
     }
   }
+  if(decision.features.entry_side)Object.assign(decision.features,entryContext(bars,Number(quote.point_size),decision.features));
   if(!decision.side){
     await recordExperimentalReview(userId,candle,decision,decision);
     return {queued:false,reason:decision.reason,mode:"experimental"};

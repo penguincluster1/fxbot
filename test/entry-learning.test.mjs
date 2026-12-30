@@ -132,3 +132,14 @@ test("sampled path gates tighter stops and short targets independently",()=>{
  assert.equal(c.motionSupports(data.map(x=>({...x,mfe:2})),"target"),false);
  assert.equal(c.motionSupports(data.map(x=>({...x,samples:0})),"target"),false);
 });
+test("context uses closed UTC buckets, detects gaps, conflicts and weak breaks",()=>{
+ const fixture=bars();const f={entry_side:"buy",entry_setup:"breakout",atr_points:20};
+ const run=b=>c.entryContext(b,point,f);
+ assert.equal(run(fixture).quality_block,null);
+ assert.equal(run(fixture.filter((_,i)=>i!==40)).quality_block,"higher_timeframe_incomplete");
+ assert.equal(c.entryContext(fixture,point,{...f,entry_side:"sell"}).quality_block,"higher_timeframe_conflict");
+ fixture.at(-1).high+=.00015;
+ assert.equal(run(fixture).quality_block,"weak_breakout");
+ fixture.at(-1).high+=.0005;
+ assert.equal(run(fixture).quality_block,"volatility_spike");
+});
