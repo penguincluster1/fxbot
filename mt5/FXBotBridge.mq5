@@ -1,5 +1,5 @@
 #property strict
-#property version   "0.120"
+#property version   "0.130"
 #property description "FXBot FBS-Demo bridge. Executes only server-issued, risk-checked demo commands; live trading is forbidden."
 #include <Trade/Trade.mqh>
 
@@ -13,7 +13,8 @@ CTrade g_trade;
 void PollExecutionCommand();
 int g_market_selected=0, g_market_valid=0, g_market_result=0, g_market_error=0, g_market_bytes=0;
 long g_market_diag_time=0;
-int g_eurusd_backfill_start_pos=1;
+datetime g_eurusd_backfill_before=0;
+int g_recent_repair_shift=25;
 bool g_eurusd_backfill_done=false;
 
 string JsonEscape(const string value)
@@ -44,7 +45,9 @@ bool GetBrokerUtcOffsetSeconds(int &offset_seconds)
       PrintFormat("FXBot broker UTC offset rejected: %I64d seconds; check terminal clock/server time",difference);
       return false;
    }
-   offset_seconds=(int)difference;
+   long rounded=(long)MathRound((double)difference/900.0)*900;
+   if(MathAbs((double)(difference-rounded))>90.0) return false;
+   offset_seconds=(int)rounded;
    return true;
 }
 
@@ -196,75 +199,77 @@ bool IsSupportedFxSymbol(const string symbol)
    return false;
 }
 
+// Only genuine broker bars are uploaded; no gap is filled with synthetic OHLC.
+bool SendEurusdHistory(const int shift,const int requested,const int server_offset,datetime &oldest)
+{
+   MqlRates rates[];
+   ArraySetAsSeries(rates,false);
+   int copied=CopyRates("EURUSD",PERIOD_M5,shift,requested,rates);
+   if(copied<=0) return false;
+   string items="";
+   int added=0;
+   for(int j=0;j<copied && added<24;j++)
+   {
+      if(rates[j].time<=0 || rates[j].open<=0 || rates[j].high<=0 || rates[j].low<=0 || rates[j].close<=0) continue;
+      long utc_open=(long)rates[j].time-server_offset;
+      if(utc_open+300>TimeGMT()) continue;
+      if(added>0) items+=",";
+      items+=StringFormat(
+         "{\"symbol\":\"EURUSD\",\"timeframe\":\"M5\",\"candle_open\":%I64d,\"open\":%.10f,\"high\":%.10f,\"low\":%.10f,\"close\":%.10f,\"tick_volume\":%I64d,\"spread_points\":%d}",
+         utc_open,rates[j].open,rates[j].high,rates[j].low,rates[j].close,rates[j].tick_volume,(int)rates[j].spread);
+      added++;
+   }
+   if(added<=0) return false;
+   string payload=StringFormat(
+      "{\"type\":\"candle_batch\",\"login\":%I64d,\"server\":\"FBS-Demo\",\"is_demo\":true,\"server_matches\":true,\"candles\":[%s]}",
+      AccountInfoInteger(ACCOUNT_LOGIN),items);
+   if(!PostJson("/mt5/candles",payload)) return false;
+   oldest=rates[0].time;
+   return true;
+}
+
 void SendCandleBatch()
 {
    if(!IsExpectedDemo() || !TerminalInfoInteger(TERMINAL_CONNECTED)) return;
    int server_offset=0;
-   if(!GetBrokerUtcOffsetSeconds(server_offset))
+   if(!GetBrokerUtcOffsetSeconds(server_offset)) return;
+
+   // Always send fresh completed EURUSD candles BEFORE any old backfill.
+   // Resend the latest 24 every cycle; rotate through the next 96 bars to
+   // repair transient transmission gaps. Upserts remain idempotent.
+   datetime oldest=0;
+   if(!SendEurusdHistory(1,24,server_offset,oldest)) return;
+   if(SendEurusdHistory(g_recent_repair_shift,24,server_offset,oldest))
    {
-      Print("FXBot candle backfill paused: broker UTC offset unavailable or invalid.");
-      return;
+      g_recent_repair_shift+=24;
+      if(g_recent_repair_shift>97) g_recent_repair_shift=25;
    }
 
-   // Backfill EURUSD completed M5 history in API-safe batches of at most 24 bars.
-   // CopyRates uses shift 1 to exclude the still-forming candle. The cursor
-   // advances only after the batch is accepted by the bridge.
-   if(!g_eurusd_backfill_done)
+   // Anchor historical progress in broker time rather than a moving bar index.
+   int available=Bars("EURUSD",PERIOD_M5);
+   if(available>0 && available<=121) g_eurusd_backfill_done=true;
+   if(!g_eurusd_backfill_done && available>121)
    {
-      int available=Bars("EURUSD",PERIOD_M5);
-      if(available<=1) return;
-      if(g_eurusd_backfill_start_pos>=available)
+      int shift=121;
+      if(g_eurusd_backfill_before>0)
       {
-         g_eurusd_backfill_done=true;
-         PrintFormat("FXBot EURUSD candle backfill complete: %d completed bars available",available-1);
+         int anchor=iBarShift("EURUSD",PERIOD_M5,g_eurusd_backfill_before,true);
+         if(anchor<0) return; // history not ready; retry next cycle
+         shift=anchor+1;
       }
-      else
-      {
-         MqlRates history[];
-         ArraySetAsSeries(history,false);
-         int copied=CopyRates("EURUSD",PERIOD_M5,g_eurusd_backfill_start_pos,24,history);
-         if(copied<=0)
-         {
-            PrintFormat("FXBot EURUSD history backfill waiting: start=%d available=%d copied=%d error=%d",
-                        g_eurusd_backfill_start_pos,available,copied,GetLastError());
-            return;
-         }
-         string history_items="";
-         int history_added=0;
-         for(int j=0;j<copied && history_added<24;j++)
-         {
-            if(history[j].time<=0 || history[j].open<=0 || history[j].high<=0 ||
-               history[j].low<=0 || history[j].close<=0) continue;
-            if(history_added>0) history_items+=",";
-            long utc_open=(long)history[j].time-server_offset;
-            history_items+=StringFormat(
-               "{\"symbol\":\"EURUSD\",\"timeframe\":\"M5\",\"candle_open\":%I64d,\"open\":%.10f,\"high\":%.10f,\"low\":%.10f,\"close\":%.10f,\"tick_volume\":%I64d,\"spread_points\":%d}",
-               utc_open,history[j].open,history[j].high,history[j].low,history[j].close,
-               history[j].tick_volume,(int)history[j].spread);
-            history_added++;
-         }
-         if(history_added<=0) return;
-         string history_payload=StringFormat(
-            "{\"type\":\"candle_batch\",\"login\":%I64d,\"server\":\"FBS-Demo\",\"is_demo\":true,\"server_matches\":true,\"candles\":[%s]}",
-            AccountInfoInteger(ACCOUNT_LOGIN),history_items);
-         if(PostJson("/mt5/candles",history_payload))
-         {
-            g_eurusd_backfill_start_pos+=copied;
-            PrintFormat("FXBot EURUSD history backfill accepted: %d bars; next shift=%d",
-                        history_added,g_eurusd_backfill_start_pos);
-         }
-         return;
-      }
+      if(shift>=available) g_eurusd_backfill_done=true;
+      else if(SendEurusdHistory(shift,24,server_offset,oldest))
+         g_eurusd_backfill_before=oldest;
    }
-
-   // After the historical backfill, keep the latest closed candles fresh.
+   // Keep the existing read-only market-watch feed after the backfill.
+   if(!g_eurusd_backfill_done) return;
    string items="";
    int added=0;
    int total=SymbolsTotal(true);
    for(int i=0;i<total && added<24;i++)
    {
       string symbol=SymbolName(i,true);
-      if(!IsSupportedFxSymbol(symbol)) continue;
+      if(symbol=="EURUSD" || !IsSupportedFxSymbol(symbol)) continue;
       MqlRates rates[];
       ArraySetAsSeries(rates,false);
       int copied=CopyRates(symbol,PERIOD_M5,1,2,rates);
@@ -272,8 +277,9 @@ void SendCandleBatch()
       for(int j=0;j<copied && added<24;j++)
       {
          if(rates[j].time<=0 || rates[j].open<=0 || rates[j].high<=0 || rates[j].low<=0 || rates[j].close<=0) continue;
-         if(added>0) items+=",";
          long utc_open=(long)rates[j].time-server_offset;
+         if(utc_open+300>TimeGMT()) continue;
+         if(added>0) items+=",";
          items+=StringFormat(
             "{\"symbol\":\"%s\",\"timeframe\":\"M5\",\"candle_open\":%I64d,\"open\":%.10f,\"high\":%.10f,\"low\":%.10f,\"close\":%.10f,\"tick_volume\":%I64d,\"spread_points\":%d}",
             JsonEscape(symbol),utc_open,rates[j].open,rates[j].high,rates[j].low,rates[j].close,rates[j].tick_volume,(int)rates[j].spread);

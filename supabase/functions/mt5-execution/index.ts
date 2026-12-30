@@ -103,6 +103,15 @@ function detectSignal(key:string,bars:any[],point:number):any|null{
 // Experimental research hypothesis. Never a validation or performance claim.
 const EXPERIMENT_KEY="experimental_trend_confirmation_v1";
 const M5_MS=300000;
+// The experiment never enters during 21:00–23:59 UTC. Accept only actual
+// bars across gaps wholly inside that excluded period (max 3 hours); gaps
+// in trading hours, duplicate/misaligned bars and invalid prices still block.
+function excludedRolloverGap(previous:number,current:number){
+  const diff=current-previous;
+  if(diff<=M5_MS||diff>37*M5_MS||diff%M5_MS!==0)return false;
+  for(let t=previous+M5_MS;t<current;t+=M5_MS)if(new Date(t).getUTCHours()<21)return false;
+  return true;
+}
 export function evaluateExperimental(bars:any[],point:number,now:number) {
   const time=new Date(now),hour=time.getUTCHours(),weekday=time.getUTCDay();
   const session=hour<7?"asia":hour<13?"europe":hour<21?"europe_us":"rollover";
@@ -113,10 +122,12 @@ export function evaluateExperimental(bars:any[],point:number,now:number) {
   const recent=bars.slice(-64),times=recent.map(x=>Date.parse(x.candle_open));
   for(let i=0;i<recent.length;i++){
     const b=recent[i],o=Number(b.open),h=Number(b.high),l=Number(b.low),c=Number(b.close);
-    if(!Number.isFinite(times[i])||times[i]+M5_MS>now||(i>0&&times[i]-times[i-1]!==M5_MS)||
+    if(!Number.isFinite(times[i])||times[i]+M5_MS>now||times[i]%M5_MS!==0||(i>0&&times[i]-times[i-1]!==M5_MS&&!excludedRolloverGap(times[i-1],times[i]))||
        ![o,h,l,c].every(x=>Number.isFinite(x)&&x>0)||h<Math.max(o,c)||l>Math.min(o,c))return result("invalid_or_gapped_history");
   }
   if(now-times.at(-1)!-M5_MS>120000)return result("completed_candle_stale");
+  if(times.slice(-4).some((t,i,a)=>i>0&&t-a[i-1]!==M5_MS))return result("awaiting_contiguous_entry_bars");
+  features.rollover_gaps=times.filter((t,i)=>i>0&&t-times[i-1]!==M5_MS).length;
   const closes=recent.map(x=>Number(x.close)),last=recent.at(-1)!,previous=recent.at(-2)!;
   const fast=ema(closes,12)!,slow=ema(closes,36)!,prevSlow=ema(closes.slice(0,-3),36)!;
   const atr=atrPoints(recent,point)!;
@@ -134,6 +145,30 @@ export function evaluateExperimental(bars:any[],point:number,now:number) {
   if(!buy&&!sell)return result("trend_pullback_confirmation_missing");
   const stopPoints=Math.ceil(1.25*atr),targetPoints=Math.ceil(1.9*atr);
   return result("trend_pullback_confirmed",buy?"buy":"sell",stopPoints,targetPoints);
+}
+
+// Two predeclared ATR exit variants. Forward demo outcomes from closed
+// broker-confirmed trades are the feedback; risk/entry rules never adapt.
+const LEARNING_POLICY="exit_feedback_v1";
+function learningArm(rows:any[],side:string,candle:string,userId:string){
+  const bucket=((k:string)=>{let h=2166136261;for(let i=0;i<k.length;i++)h=Math.imul(h^k.charCodeAt(i),16777619);return (h>>>0)%100;})(userId+"|"+candle+"|"+LEARNING_POLICY);
+  const evidence=(scope:string)=>{
+    const a=rows.find(x=>x.scope===scope&&x.arm==="baseline");
+    const b=rows.find(x=>x.scope===scope&&x.arm==="short_target");
+    const nA=Number(a?.comparison_n),nB=Number(b?.comparison_n);
+    const avgA=Number(a?.comparison_mean_r),avgB=Number(b?.comparison_mean_r);
+    const sdA=Number(a?.comparison_sd_r),sdB=Number(b?.comparison_sd_r);
+    if(![nA,nB,avgA,avgB,sdA,sdB].every(Number.isFinite)||nA<20||nB<20||a?.comparison_mean_r==null||b?.comparison_mean_r==null||a?.comparison_sd_r==null||b?.comparison_sd_r==null||sdA<0||sdB<0)return null;
+    const delta=avgB-avgA,uncertainty=1.96*Math.sqrt(sdA*sdA/nA+sdB*sdB/nB);
+    if(Math.abs(delta)<0.10||Math.abs(delta)<=uncertainty)return null;
+    return {scope,preferred:delta>0?"short_target":"baseline",baseline_n:nA,challenger_n:nB,delta_r:delta,uncertainty_r:uncertainty};
+  };
+  const supported=evidence(side)??evidence("all");
+  // A fixed 60% randomized comparison stream persists even after promotion
+  // (30% for each arm). Only these observations drive subsequent comparisons.
+  const comparison=bucket<60;
+  const arm=comparison?(bucket<30?"baseline":"short_target"):(supported?.preferred??"baseline");
+  return {learning_policy:LEARNING_POLICY,learning_arm:arm,learning_comparison:comparison,learning_phase:supported?"evidence_weighted":"collecting_evidence",learning_scope:supported?.scope??"all",learning_evidence:supported??null,learning_target_atr:arm==="short_target"?1.6:1.9};
 }
 
 async function recordExperimentalReview(userId:string,candle:string,decision:any,result:any){
@@ -165,6 +200,14 @@ async function produceExperimentalOrder(userId:string,login:string) {
     await recordExperimentalReview(userId,candle,decision,decision);
     return {queued:false,reason:decision.reason,mode:"experimental"};
   }
+  // If feedback is unavailable, keep the established baseline; do not
+  // invent learned results or disable the existing execution path.
+  try{
+    const stats=await rows("fxbot_learning_summary?user_id=eq."+userId+"&select=scope,arm,comparison_n,comparison_mean_r,comparison_sd_r");
+    const learning=learningArm(stats,decision.side,candle,userId);
+    Object.assign(decision.features,learning);
+    decision.targetPoints=Math.ceil(Number(decision.features.atr_points)*learning.learning_target_atr);
+  }catch(error){console.error("experiment_learning_unavailable");Object.assign(decision.features,{learning_arm:"baseline",learning_phase:"feedback_unavailable"});}
   const result=await rpc("create_fxbot_experiment_order",{
     p_user_id:userId,p_account_login:login,p_candle_open:candle,p_side:decision.side,
     p_stop_points:decision.stopPoints,p_target_points:decision.targetPoints,p_features:decision.features

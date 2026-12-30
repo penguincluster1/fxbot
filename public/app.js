@@ -187,7 +187,7 @@ function experimentCapacity(settings,broker,now=Date.now()){
   const count=Number(broker.open_positions);
   if(broker.open_positions==null||!Number.isInteger(count)||count<0)return prefix+"position count unavailable.";
   if(Number(broker.execution_protocol)!==2)
-    return prefix+"current capacity "+Math.min(1,max)+" · "+count+" open · update FXBotBridge to v0.120 for multiple positions.";
+    return prefix+"current capacity "+Math.min(1,max)+" · "+count+" open · update FXBotBridge (v0.120 or later) for multiple positions.";
   const observed=Date.parse(broker.exposure_observed_at);
   if(!broker.exposure_valid||!Number.isFinite(observed)||now-observed>15000||observed>now+1000)
     return prefix+count+" open · new orders blocked until portfolio exposure is verified.";
@@ -197,11 +197,12 @@ function experimentCapacity(settings,broker,now=Date.now()){
 }
 async function loadExperiment(userId){
   const body=$("experiment-trade-rows");if(!body)return;
-  const [settings,performance,reviews,broker]=await Promise.all([
+  const [settings,performance,reviews,broker,learning]=await Promise.all([
     supabase.from("bot_settings").select("experimental_demo_enabled,mode,environment,live_trading_enabled,starting_balance_currency,max_open_positions").eq("user_id",userId).maybeSingle(),
     supabase.from("fxbot_experiment_performance").select("*").eq("user_id",userId).order("created_at",{ascending:false}).limit(100),
     supabase.from("fxbot_experiment_reviews").select("candle_open,side,outcome,reason,features,observed_at").eq("user_id",userId).order("candle_open",{ascending:false}).limit(25),
-    supabase.from("broker_connections").select("environment,broker_server,connection_status,terminal_connected,last_heartbeat_at,open_positions,execution_protocol,hedging_supported,exposure_valid,exposure_observed_at,pending_orders").eq("user_id",userId).eq("broker","FBS").eq("platform","MT5").maybeSingle()
+    supabase.from("broker_connections").select("environment,broker_server,connection_status,terminal_connected,last_heartbeat_at,open_positions,execution_protocol,hedging_supported,exposure_valid,exposure_observed_at,pending_orders").eq("user_id",userId).eq("broker","FBS").eq("platform","MT5").maybeSingle(),
+    supabase.from("fxbot_learning_summary").select("scope,arm,n,wins,net_usd,avg_r,comparison_n,comparison_mean_r,comparison_sd_r").eq("user_id",userId).eq("scope","all")
   ]);
   const s=settings.data,armed=s?.experimental_demo_enabled===true,canStart=s?.mode==="automatic"&&s?.environment==="demo"&&s?.live_trading_enabled===false&&s?.starting_balance_currency==="USD";
   $("experiment-status").textContent=settings.error||!s?"Configuration unavailable":armed&&canStart?"Armed · demo only":armed?"Armed · blocked by configuration":"Paused";
@@ -229,6 +230,13 @@ async function loadExperiment(userId){
       x.error_message|| (x.estimated_exit_category?experimentReason(x.estimated_exit_category)+" (estimated)":"—")
     ]),6,"No experimental orders yet. The MT5 host will submit an order only when an eligible signal and every risk gate pass.");
   }
+  const learningRows=learning.data||[];
+  $("learning-status").textContent=learning.error?"Feedback ledger unavailable; baseline exit is used if the execution service cannot read feedback.":
+    "Bounded demo learning: 1.9× ATR baseline and 1.6× ATR challenger. At least 20 comparable closed trades per arm plus statistical evidence are required to favor an exit. Risk and position limits never adapt.";
+  renderExperimentRows($("learning-rows"),learningRows.map(x=>[
+    x.arm==="short_target"?"Short target (1.6× ATR)":"Baseline (1.9× ATR)",x.n,
+    money(x.net_usd,"USD"),x.avg_r==null?"—":Number(x.avg_r).toFixed(3),x.comparison_n
+  ]),5,"No reconciled closed learning observations.");
   if(reviews.error){$("experiment-latest-review").textContent="Review history unavailable.";renderExperimentRows($("experiment-review-rows"),[],4,"Review history unavailable.");}
   else{
     const data=reviews.data||[];
@@ -237,7 +245,7 @@ async function loadExperiment(userId){
       new Date(x.candle_open).toISOString().slice(0,16).replace("T"," ")+" UTC",
       experimentReason(x.outcome)+(x.side?" · "+x.side.toUpperCase():""),
       experimentReason(x.reason),
-      [x.features?.session?String(x.features.session):null,Number.isFinite(Number(x.features?.atr_points))?"ATR "+Number(x.features.atr_points).toFixed(1)+" pts":null,x.features?.minimum_lot_risk_usd!=null?"Minimum risk "+money(x.features.minimum_lot_risk_usd,"USD")+" / budget "+money(x.features.risk_budget_usd,"USD"):null].filter(Boolean).join(" · ")||"—"
+      [x.features?.session?String(x.features.session):null,x.features?.learning_arm?"Exit "+experimentReason(x.features.learning_arm):null,x.features?.learning_phase?experimentReason(x.features.learning_phase):null,Number.isFinite(Number(x.features?.atr_points))?"ATR "+Number(x.features.atr_points).toFixed(1)+" pts":null,x.features?.minimum_lot_risk_usd!=null?"Minimum risk "+money(x.features.minimum_lot_risk_usd,"USD")+" / budget "+money(x.features.risk_budget_usd,"USD"):null].filter(Boolean).join(" · ")||"—"
     ]),4,"No completed-candle assessments yet.");
   }
 }

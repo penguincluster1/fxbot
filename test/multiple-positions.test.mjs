@@ -81,7 +81,7 @@ test("migration guards queue and claim with saved cap, fresh post-fill exposure 
 });
 test("EA v0.120 uses actual MT5 hedging, count, stops and margin; legacy command stays one",()=>{
   const ea=read("mt5/FXBotBridge.mq5");
-  assert.match(ea,/#property version\s+"0.120"/);
+  assert.match(ea,/#property version\s+"0.130"/);
   assert.match(ea,/ACCOUNT_MARGIN_MODE_RETAIL_HEDGING/);
   assert.match(ea,/PositionGetInteger\(POSITION_MAGIC\)!=661218/);
   assert.match(ea,/ReadFxExposure\(existing_count/);
