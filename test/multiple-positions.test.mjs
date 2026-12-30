@@ -57,7 +57,7 @@ test("dashboard distinguishes saved cap, legacy, hedging, netting, stale exposur
   const b={broker_server:"FBS-Demo",environment:"demo",connection_status:"connected",terminal_connected:true,
     last_heartbeat_at:now,open_positions:2,execution_protocol:2,exposure_valid:true,exposure_observed_at:now,hedging_supported:true,pending_orders:0};
   const f=(max,broker=b)=>c.experimentCapacity({max_open_positions:max},broker,instant);
-  assert.match(f(5),/Saved limit: 5 \| effective limit 5 \| 2 open/);
+  assert.match(f(5),/Saved limit: 5 · effective limit 5 · 2 open/);
   assert.match(f(2),/limit reached/);assert.match(f(3),/effective limit 3/);
   assert.match(f(5,{...b,execution_protocol:1,open_positions:0}),/current capacity 1.*update FXBotBridge/);
   assert.match(f(5,{...b,hedging_supported:false}),/netting account/);

@@ -38,9 +38,9 @@ function backtestFreshness(item,attempt,strategy) {
   const current=attempt?.strategies?.[strategy];
   const latest=attempt?.id && item?.metrics?.run_id===attempt.id;
   if(latest)return "Saved in latest attempt";
-  if(current==="failed")return item?"Failed | previous result retained":"Failed | no saved result";
-  if(current==="saved")return "Saved response | row not confirmed";
-  if(current==="running"||current==="pending")return item?"Not yet confirmed | previous result":"Not yet confirmed";
+  if(current==="failed")return item?"Failed · previous result retained":"Failed · no saved result";
+  if(current==="saved")return "Saved response · row not confirmed";
+  if(current==="running"||current==="pending")return item?"Not yet confirmed · previous result":"Not yet confirmed";
   return attempt?"Not requested in latest attempt":"Previously saved";
 }
 
@@ -180,20 +180,20 @@ function experimentReason(reason){return String(reason||"unknown").replaceAll("_
 function experimentCapacity(settings,broker,now=Date.now()){
   const max=Number(settings?.max_open_positions);
   if(!Number.isInteger(max)||max<1||max>5)return "Saved position limit unavailable.";
-  const prefix="Saved limit: "+max+" | ";
+  const prefix="Saved limit: "+max+" · ";
   if(!broker||broker.broker_server!=="FBS-Demo"||broker.environment!=="demo"||broker.connection_status!=="connected"||!broker.terminal_connected||
     !Number.isFinite(Date.parse(broker.last_heartbeat_at))||now-Date.parse(broker.last_heartbeat_at)>45000)
     return prefix+"awaiting connected FBS-Demo terminal.";
   const count=Number(broker.open_positions);
   if(broker.open_positions==null||!Number.isInteger(count)||count<0)return prefix+"position count unavailable.";
   if(Number(broker.execution_protocol)!==2)
-    return prefix+"current capacity "+Math.min(1,max)+" | "+count+" open | update FXBotBridge (v0.120 or later) for multiple positions.";
+    return prefix+"current capacity "+Math.min(1,max)+" · "+count+" open · update FXBotBridge (v0.120 or later) for multiple positions.";
   const observed=Date.parse(broker.exposure_observed_at);
   if(!broker.exposure_valid||!Number.isFinite(observed)||now-observed>15000||observed>now+1000)
-    return prefix+count+" open | new orders blocked until portfolio exposure is verified.";
+    return prefix+count+" open · new orders blocked until portfolio exposure is verified.";
   const limit=broker.hedging_supported?max:Math.min(1,max);
-  return prefix+"effective limit "+limit+" | "+count+" open"+(broker.hedging_supported?"":" | netting account (single position)")+
-    (Number(broker.pending_orders)>0?" | pending order requires reconciliation":count>=limit?" | limit reached":" | subject to risk and margin checks");
+  return prefix+"effective limit "+limit+" · "+count+" open"+(broker.hedging_supported?"":" · netting account (single position)")+
+    (Number(broker.pending_orders)>0?" · pending order requires reconciliation":count>=limit?" · limit reached":" · subject to risk and margin checks");
 }
 async function loadExperiment(userId){
   const body=$("experiment-trade-rows");if(!body)return;
@@ -209,7 +209,7 @@ async function loadExperiment(userId){
     supabase.from("fxbot_stop_learning_evidence").select("side,challenger,baseline_closed,challenger_closed,paired_days,mean_delta_r,sd_delta_r,challenger_mean_r,baseline_max_dd_r,challenger_max_dd_r").eq("user_id",userId)
   ]);
   const s=settings.data,armed=s?.experimental_demo_enabled===true,canStart=s?.mode==="automatic"&&s?.environment==="demo"&&s?.live_trading_enabled===false&&s?.starting_balance_currency==="USD";
-  $("experiment-status").textContent=settings.error||!s?"Configuration unavailable":armed&&canStart?"Armed | demo only":armed?"Armed | blocked by configuration":"Paused";
+  $("experiment-status").textContent=settings.error||!s?"Configuration unavailable":armed&&canStart?"Armed · demo only":armed?"Armed · blocked by configuration":"Paused";
   $("experiment-status").className="tag"+(!settings.error&&armed&&canStart?" green":"");
   $("start-experiment").disabled=Boolean(settings.error)||!canStart||armed;
   $("pause-experiment").disabled=Boolean(settings.error)||!armed;
@@ -236,9 +236,9 @@ async function loadExperiment(userId){
   }
   const learningRows=learning.data||[];
   $("learning-status").textContent=learning.error?"Feedback ledger unavailable; baseline exit is used if the execution service cannot read feedback.":
-    "Bounded demo learning: 1.9x ATR baseline and 1.6x ATR challenger. At least 20 comparable closed trades per arm plus statistical evidence are required to favor an exit. Risk and position limits never adapt.";
+    "Bounded demo learning: 1.9× ATR baseline and 1.6× ATR challenger. At least 20 comparable closed trades per arm plus statistical evidence are required to favor an exit. Risk and position limits never adapt.";
   renderExperimentRows($("learning-rows"),learningRows.map(x=>[
-    x.arm==="short_target"?"Short target (1.6x ATR)":"Baseline (1.9x ATR)",x.n,
+    x.arm==="short_target"?"Short target (1.6× ATR)":"Baseline (1.9× ATR)",x.n,
     money(x.net_usd,"USD"),x.avg_r==null?"N/A":Number(x.avg_r).toFixed(3),x.comparison_n
   ]),5,"No reconciled closed learning observations.");
   const entryRows=entryLearning.data||[],evidence=entryEvidence.data||[];
@@ -249,7 +249,7 @@ async function loadExperiment(userId){
       v?.baseline_mean_r!=null&&v?.reclaim_mean_r!=null&&[delta,sd,Number(v.baseline_mean_r),Number(v.reclaim_mean_r)].every(Number.isFinite)&&sd>=0;
     const supported=enough&&Math.abs(delta)>=.05&&Math.abs(delta)>1.96*sd/Math.sqrt(d)&&(delta>0?Number(v.reclaim_mean_r):Number(v.baseline_mean_r))>0;
     return side.toUpperCase()+": "+(supported?"favors "+(delta>0?"reclaim":"breakout"):"collecting evidence")+
-      " | "+a+"/20 breakout, "+b+"/20 reclaim on "+d+" paired days";
+      " · "+a+"/20 breakout, "+b+"/20 reclaim on "+d+" paired days";
   };
   $("entry-learning-status").textContent=entryLearning.error||entryEvidence.error?"Entry feedback unavailable; the execution service falls back to baseline if its read fails.":
     phase("buy")+" | "+phase("sell")+". Fixed-exit comparison; no risk changes.";
@@ -258,7 +258,7 @@ async function loadExperiment(userId){
     x.net_usd==null?"N/A":money(x.net_usd,"USD"),x.comparison_closed
   ]),8,"No forward entry observations yet.");
   const stopRows=stopLearning.data||[],stopStats=stopEvidence.data||[];
-  const stopLabel=arm=>arm==="tight"?"Tight (1.0x ATR)":arm==="wide"?"Wide (1.5x ATR)":"Baseline (1.25x ATR)";
+  const stopLabel=arm=>arm==="tight"?"Tight (1.0× ATR)":arm==="wide"?"Wide (1.5× ATR)":"Baseline (1.25× ATR)";
   const stopStatus=side=>{
     const e=stopStats.filter(x=>x.side===side);
     const supported=e.filter(x=>[x.mean_delta_r,x.sd_delta_r,x.challenger_mean_r,x.baseline_max_dd_r,x.challenger_max_dd_r].every(v=>v!=null&&Number.isFinite(Number(v)))&&
@@ -266,7 +266,7 @@ async function loadExperiment(userId){
       Number(x.mean_delta_r)>=.05&&Number(x.mean_delta_r)>2.24*Number(x.sd_delta_r)/Math.sqrt(Number(x.paired_days))&&Number(x.challenger_mean_r)>0&&Number(x.challenger_max_dd_r)<=Number(x.baseline_max_dd_r))
       .sort((a,b)=>(Number(b.mean_delta_r)-2.24*Number(b.sd_delta_r)/Math.sqrt(Number(b.paired_days)))-(Number(a.mean_delta_r)-2.24*Number(a.sd_delta_r)/Math.sqrt(Number(a.paired_days)))||a.challenger.localeCompare(b.challenger))[0];
     return side.toUpperCase()+": "+(supported?"favors "+stopLabel(supported.challenger):"collecting evidence")+
-      " | "+["tight","wide"].map(arm=>{const x=e.find(y=>y.challenger===arm);return arm+" "+(x?.challenger_closed??0)+"/20 vs baseline "+(x?.baseline_closed??0)+"/20 on "+(x?.paired_days??0)+" paired days";}).join("; ");
+      " · "+["tight","wide"].map(arm=>{const x=e.find(y=>y.challenger===arm);return arm+" "+(x?.challenger_closed??0)+"/20 vs baseline "+(x?.baseline_closed??0)+"/20 on "+(x?.paired_days??0)+" paired days";}).join("; ");
   };
   $("stop-learning-status").textContent=stopLearning.error||stopEvidence.error?"Stop feedback unavailable; execution falls back to baseline if its read fails.":
     stopStatus("buy")+" | "+stopStatus("sell")+". Fixed-target comparisons with the original broker risk checks.";
@@ -277,12 +277,12 @@ async function loadExperiment(userId){
   if(reviews.error){$("experiment-latest-review").textContent="Review history unavailable.";renderExperimentRows($("experiment-review-rows"),[],4,"Review history unavailable.");}
   else{
     const data=reviews.data||[];
-    $("experiment-latest-review").textContent=data.length?"Latest assessment: "+experimentReason(data[0].reason)+" | "+new Date(data[0].observed_at).toLocaleString():"Waiting for a fresh completed-candle assessment from the MT5 host.";
+    $("experiment-latest-review").textContent=data.length?"Latest assessment: "+experimentReason(data[0].reason)+" · "+new Date(data[0].observed_at).toLocaleString():"Waiting for a fresh completed-candle assessment from the MT5 host.";
     renderExperimentRows($("experiment-review-rows"),data.map(x=>[
       new Date(x.candle_open).toISOString().slice(0,16).replace("T"," ")+" UTC",
-      experimentReason(x.outcome)+(x.side?" | "+x.side.toUpperCase():""),
+      experimentReason(x.outcome)+(x.side?" · "+x.side.toUpperCase():""),
       experimentReason(x.reason),
-      [x.features?.session?String(x.features.session):null,x.features?.entry_arm?"Entry "+String(x.features.entry_side||"").toUpperCase()+" "+experimentReason(x.features.entry_arm):null,x.features?.entry_phase?experimentReason(x.features.entry_phase):null,x.features?.learning_arm?"Exit "+experimentReason(x.features.learning_arm):null,x.features?.stop_arm?"Stop "+experimentReason(x.features.stop_arm)+" ("+x.features.stop_atr+"x ATR)":null,x.features?.learning_phase?experimentReason(x.features.learning_phase):null,Number.isFinite(Number(x.features?.atr_points))?"ATR "+Number(x.features.atr_points).toFixed(1)+" pts":null,x.features?.minimum_lot_risk_usd!=null?"Minimum risk "+money(x.features.minimum_lot_risk_usd,"USD")+" / budget "+money(x.features.risk_budget_usd,"USD"):null].filter(Boolean).join(" | ")||"N/A"
+      [x.features?.session?String(x.features.session):null,x.features?.entry_arm?"Entry "+String(x.features.entry_side||"").toUpperCase()+" "+experimentReason(x.features.entry_arm):null,x.features?.entry_phase?experimentReason(x.features.entry_phase):null,x.features?.learning_arm?"Exit "+experimentReason(x.features.learning_arm):null,x.features?.stop_arm?"Stop "+experimentReason(x.features.stop_arm)+" ("+x.features.stop_atr+"× ATR)":null,x.features?.learning_phase?experimentReason(x.features.learning_phase):null,Number.isFinite(Number(x.features?.atr_points))?"ATR "+Number(x.features.atr_points).toFixed(1)+" pts":null,x.features?.minimum_lot_risk_usd!=null?"Minimum risk "+money(x.features.minimum_lot_risk_usd,"USD")+" / budget "+money(x.features.risk_budget_usd,"USD"):null].filter(Boolean).join(" · ")||"N/A"
     ]),4,"No completed-candle assessments yet.");
   }
 }
@@ -361,7 +361,7 @@ async function loadTradePerformance(userId) {
   $("trade-performance-winrate").textContent=closed.length?((wins/closed.length)*100).toFixed(1)+"%":"N/A";
   $("trade-performance-net").textContent=money(net,currency);
   $("trade-performance-net").className=net<0?"negative-value":net>0?"positive-value":"";
-  $("trade-performance-status").textContent=rows.length?closed.length+" closed | "+(rows.length-closed.length)+" open / review":"Waiting for MT5 deal history";
+  $("trade-performance-status").textContent=rows.length?closed.length+" closed · "+(rows.length-closed.length)+" open / review":"Waiting for MT5 deal history";
   if(!rows.length){
     const tr=document.createElement("tr"),td=document.createElement("td");
     td.colSpan=8;td.textContent="No reconciled MT5 trades yet. Attach the updated FXBot EA and keep MT5 connected to FBS-Demo.";tr.append(td);return;
@@ -399,7 +399,7 @@ async function queueDemoDiagnosticOrder(event) {
   const {data:{user}}=await supabase.auth.getUser();
   if(!user) return message(note,"Please sign in again.","error");
   button.disabled=true;
-  message(note,"Checking your FBS-Demo account, quote, daily loss, lot size and risk budget...");
+  message(note,"Checking your FBS-Demo account, quote, daily loss, lot size and risk budget…");
   try {
     const {data,error}=await supabase.functions.invoke("demo-diagnostic-order",{
       body:{side,stop_pips:stop,target_pips:target}
@@ -409,11 +409,11 @@ async function queueDemoDiagnosticOrder(event) {
       message(note,diagnosticReasonText(data),"error");
     } else {
       message(note,
-        "Queued for FBS-Demo | "+side.toUpperCase()+" "+Number(data.volume).toFixed(2)+
-        " lots | estimated risk $"+Number(data.risk_usd).toFixed(2)+
+        "Queued for FBS-Demo · "+side.toUpperCase()+" "+Number(data.volume).toFixed(2)+
+        " lots · estimated risk $"+Number(data.risk_usd).toFixed(2)+
         " of $"+Number(data.risk_budget_usd).toFixed(2)+
-        " | SL "+Number(data.stop_loss).toFixed(5)+
-        " | TP "+Number(data.take_profit).toFixed(5)+
+        " · SL "+Number(data.stop_loss).toFixed(5)+
+        " · TP "+Number(data.take_profit).toFixed(5)+
         ". Waiting for the MT5 EA to claim and report it; this is not yet a fill.",
         "success");
       $("diagnostic-confirm").checked=false;
@@ -460,14 +460,14 @@ async function loadBrokerTelemetry(userId) {
   const currency = data.account_currency || "";
   const brokerMoney = (value) => value == null ? "N/A" : money(value, currency || "USD");
 
-  $("broker-status").textContent = connected ? "Connected | Demo" : "Heartbeat stale / disconnected";
+  $("broker-status").textContent = connected ? "Connected · Demo" : "Heartbeat stale / disconnected";
   $("broker-status").className = connected ? "tag green" : "tag";
   $("broker-balance").textContent = brokerMoney(data.account_balance);
   $("broker-equity").textContent = brokerMoney(data.account_equity);
   $("broker-positions").textContent = String(data.open_positions ?? "N/A");
   $("broker-server").textContent = data.broker_server || "FBS-Demo";
   $("broker-handshake").textContent = connected ? "MT5 online" : "MT5 offline or stale";
-  $("broker-account").textContent = data.account_login ? "****" + String(data.account_login).slice(-4) : "N/A";
+  $("broker-account").textContent = data.account_login ? "••••" + String(data.account_login).slice(-4) : "N/A";
   $("broker-last-seen").textContent = lastSeen ? lastSeen.toLocaleString() : "Not received";
 }
 
@@ -536,7 +536,7 @@ async function loadBacktestCostEditor(userId) {
   const swapUnit = Number(swapSpec.swap_mode) === 2 ? " (" + baseCurrency + " per lot/day; convert to USD)"
     : Number(swapSpec.swap_mode) === 1 ? " (points; conversion required)" : "";
   const swapText = snapshot && Number.isFinite(Number(swapSpec.swap_long)) && Number.isFinite(Number(swapSpec.swap_short))
-    ? "Long " + swapSpec.swap_long + " | Short " + swapSpec.swap_short + " | " + swapLabel + swapUnit
+    ? "Long " + swapSpec.swap_long + " · Short " + swapSpec.swap_short + " · " + swapLabel + swapUnit
     : "Waiting for MT5 swap specification";
   $("backtest-swap-specification").textContent = swapText;
   $("backtest-commission").value = profile?.commission_per_lot_round_turn ?? "0";
@@ -609,7 +609,7 @@ function renderMinimumLotAffordability() {
   const budget = allocation * riskPct / 100;
   const requiredAllocation = minimumLotRisk / (riskPct / 100);
   const affordable = minimumLotRisk <= budget + 1e-9;
-  node.textContent = "EURUSD estimate (1.5x ATR stop): minimum-lot risk " + money(minimumLotRisk,ctx.currency) +
+  node.textContent = "EURUSD estimate (1.5× ATR stop): minimum-lot risk " + money(minimumLotRisk,ctx.currency) +
     " vs budget " + money(budget,ctx.currency) + ". " +
     (affordable ? "Minimum lot fits this risk budget." :
     "Minimum lot exceeds budget by " + money(minimumLotRisk-budget,ctx.currency) +
@@ -646,9 +646,9 @@ async function loadBacktestReadiness(userId) {
     const dataOk = count >= 15000;
     if (dataOk && costOk) ready++;
     const gate = dataOk && costOk ? "Data and costs ready" : !dataOk && !costOk
-      ? "Need candles and costs" : !dataOk ? "Collect more candles" : "Costs saved | verify";
+      ? "Need candles and costs" : !dataOk ? "Collect more candles" : "Costs saved · verify";
     const tr=document.createElement("tr");
-    const costStatus = backtestProfiles.get(symbol) ? (costOk ? "Verified" : "Saved | unverified") : "Missing";
+    const costStatus = backtestProfiles.get(symbol) ? (costOk ? "Verified" : "Saved · unverified") : "Missing";
     for (const value of [symbol, count + " / 15000", costStatus, gate]) {
       const td=document.createElement("td"); td.textContent=value; tr.append(td);
     }
@@ -664,7 +664,7 @@ async function loadBacktestReadiness(userId) {
 
 async function runStrategyReview() {
   const button=$("run-strategy-review"), note=$("strategy-review-message"), body=$("strategy-review-rows");
-  button.disabled=true; message(note,"Reviewing the latest completed EURUSD M5 candles...");
+  button.disabled=true; message(note,"Reviewing the latest completed EURUSD M5 candles…");
   try {
     const {data,error}=await supabase.functions.invoke("strategy-review",{body:{}});
     if(error) throw error;
@@ -676,7 +676,7 @@ async function runStrategyReview() {
       if(signal)candidates++;
       const status=signal ? signal.side.toUpperCase()+" candidate" : item.status==="filtered" ? "Filtered" : "No trigger";
       const details=signal
-        ? "Reference "+Number(signal.reference_close).toString()+" | SL "+Number(signal.stop_points).toFixed(1)+" pts | TP "+Number(signal.target_points).toFixed(1)+" pts"
+        ? "Reference "+Number(signal.reference_close).toString()+" · SL "+Number(signal.stop_points).toFixed(1)+" pts · TP "+Number(signal.target_points).toFixed(1)+" pts"
         : (item.reasons||[]).join(", ").replaceAll("_"," ");
       const tr=document.createElement("tr");
       for(const value of [pair.symbol,item.strategy_key,status,details,pair.candles+" M5 bars"]) {
@@ -708,7 +708,7 @@ async function loadBacktestEvaluations(userId) {
     const m=item?.metrics?.out_of_sample?.metrics||{};
     const versionOk=item?.metrics?.evaluator_version===BACKTEST_EVALUATOR_VERSION;
     const saved=item?.created_at?new Date(item.created_at).toLocaleString():"N/A";
-    const validation=item?String(item.metrics?.status||item.status).replaceAll("_"," ")+(versionOk?"":" | legacy, rerun"):"N/A";
+    const validation=item?String(item.metrics?.status||item.status).replaceAll("_"," ")+(versionOk?"":" · legacy, rerun"):"N/A";
     const values=[symbol,strategy,validation,saved,error?"Could not load latest result":backtestFreshness(item,attempt,strategy),
       item?Number(item.sample_trades||0):"N/A",Number.isFinite(m.net_profit)?Number(m.net_profit).toFixed(2)+" USD":"N/A",
       Number.isFinite(m.max_drawdown_pct)?Number(m.max_drawdown_pct).toFixed(2)+"%":"N/A"];
@@ -731,7 +731,7 @@ async function loadBacktestEvaluations(userId) {
       foldTable.append(foldHead);
       for(const fold of folds){
         const row=document.createElement("tr"),fm=fold.out_of_sample?.metrics||{};
-        for(const value of [fold.fold,(fold.out_of_sample?.from||"")+" to "+(fold.out_of_sample?.to||""),fm.trade_count??0,Number(fm.net_profit||0).toFixed(2),Number(fm.max_drawdown_pct||0).toFixed(2)+"%"]){
+        for(const value of [fold.fold,(fold.out_of_sample?.from||"")+" → "+(fold.out_of_sample?.to||""),fm.trade_count??0,Number(fm.net_profit||0).toFixed(2),Number(fm.max_drawdown_pct||0).toFixed(2)+"%"]){
           const cell=document.createElement("td");cell.textContent=String(value);row.append(cell);
         }
         foldTable.append(row);
@@ -775,7 +775,7 @@ async function runBacktestEvaluation() {
     for(const strategy_key of strategies) {
       attempt.strategies[strategy_key]="running";
       saveBacktestAttempt(userId,symbol,attempt);
-      message(note,"Testing "+strategy_key+" ("+(completed+failures.length+1)+"/"+strategies.length+") in three historical windows...");
+      message(note,"Testing "+strategy_key+" ("+(completed+failures.length+1)+"/"+strategies.length+") in three historical windows…");
       try{
         const {data,error}=await supabase.functions.invoke("backtest-evaluate",{body:{symbol,strategy_key,run_id:attempt.id}});
         if(error)throw error;
@@ -825,7 +825,7 @@ async function saveBacktestCostProfile(event) {
     return message($("backtest-cost-message"), "Enter all four cost values. You can save an unverified profile; backtesting stays locked until you verify the costs.", "error");
   }
   $("save-backtest-costs").disabled = true;
-  message($("backtest-cost-message"), "Checking current demo contract specifications...");
+  message($("backtest-cost-message"), "Checking current demo contract specifications…");
   const [snapshotResult, brokerResult] = await Promise.all([
     supabase.from("market_symbol_snapshots")
       .select("point_size,tick_size,tick_value,volume_min,volume_max,volume_step")
@@ -987,7 +987,7 @@ $("auth-form").addEventListener("submit", async (event) => {
   const password = $("password").value;
   $("signin-button").disabled = true;
   $("signup-button").disabled = true;
-  message(authMessage, "Signing in...");
+  message(authMessage, "Signing in…");
   const { data, error } = await supabase.auth.signInWithPassword({ email, password });
   $("signin-button").disabled = false;
   $("signup-button").disabled = false;
@@ -1005,7 +1005,7 @@ $("signup-button").addEventListener("click", async () => {
   const password = $("password").value;
   if (!email || password.length < 8) return message(authMessage, "Enter a valid email and a password of at least 8 characters.", "error");
   $("signup-button").disabled = true;
-  message(authMessage, "Creating your account...");
+  message(authMessage, "Creating your account…");
   const { data, error } = await supabase.auth.signUp({ email, password });
   $("signup-button").disabled = false;
   if (error) return message(authMessage, error.message, "error");
@@ -1052,7 +1052,7 @@ $("settings-form").addEventListener("submit", async (event) => {
     return message(settingsMessage, "Check the allocation, currency, risk, daily loss and position limits.", "error");
   }
   $("save-settings").disabled = true;
-  message(settingsMessage, "Saving...");
+  message(settingsMessage, "Saving…");
   const { error } = await supabase.from("bot_settings").upsert({
     user_id: user.id, mode, risk_per_trade_pct: risk,
     daily_loss_limit_pct: dailyLoss, max_open_positions: maxPositions,

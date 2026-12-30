@@ -166,7 +166,7 @@ test("offline backtest runner is authenticated, cost-gated and never executes or
   assert.match(html, /backtest-results-rows/);
   assert.match(html, /backtest-strategy/);
   assert.match(html, /Last saved/);
-  assert.match(app, /Failed \| previous result retained/);
+  assert.match(app, /Failed · previous result retained/);
   assert.match(app, /item\?\.metrics\?\.run_id===attempt\.id/);
   assert.match(runner, /evaluator_version:EVALUATOR_VERSION,run_id:runId/);
   assert.match(app, /functions\.invoke\("backtest-evaluate"/);
@@ -324,12 +324,17 @@ test("MT5 market snapshots use a live conservative margin calculation instead of
   assert.doesNotMatch(ea, /double margin=SymbolInfoDouble\(symbol,SYMBOL_MARGIN_INITIAL\)/);
 });
 
-test("dashboard uses plain keyboard punctuation and preserves account masking", async () => {
+test("dashboard avoids long dashes but retains decorative typography", async () => {
   const html = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
   const app = await readFile(new URL("../public/app.js", import.meta.url), "utf8");
   for (const source of [html, app]) {
-    assert.doesNotMatch(source, /[^\x00-\x7f]/);
-    assert.doesNotMatch(source, /&(?:mdash|ndash|hellip|middot|bull|times|divide|rarr);/i);
+    assert.doesNotMatch(source, /[—–]/);
+    assert.doesNotMatch(source, /&(?:mdash|ndash);/i);
   }
-  assert.ok(app.includes('"****" + String(data.account_login).slice(-4)'));
+  assert.match(html, /·/);
+  assert.match(html, /…/);
+  assert.match(html, /×/);
+  assert.match(html, /÷/);
+  assert.ok(app.includes('"••••" + String(data.account_login).slice(-4)'));
+  assert.match(app, /→/);
 });

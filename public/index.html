@@ -65,7 +65,7 @@
               <label>Maximum open positions<input id="max-positions" type="number" min="1" max="5" step="1" value="4" required></label>
               <label class="auto-toggle"><input id="max-positions-auto" type="checkbox" checked> Auto</label>
             </div>
-            <div class="notice">Auto rules: daily loss = 4x per-trade risk (minimum 2%, maximum 20%); maximum positions = daily loss / per-trade risk, capped at 5. Uncheck Auto to enter your own limit. Changing risk recalculates every limit still in Auto mode. The allocation caps money used for risk sizing and margin; currency mismatches are rejected until trusted conversion is available.</div>
+            <div class="notice">Auto rules: daily loss = 4× per-trade risk (minimum 2%, maximum 20%); maximum positions = daily loss ÷ per-trade risk, capped at 5. Uncheck Auto to enter your own limit. Changing risk recalculates every limit still in Auto mode. The allocation caps money used for risk sizing and margin; currency mismatches are rejected until trusted conversion is available.</div>
             <button type="submit" id="save-settings">Save configuration</button>
             <p id="settings-message" class="form-message" role="status" aria-live="polite"></p>
           </form>
@@ -83,9 +83,9 @@
       </section>
       <section class="panel market-panel"><div class="panel-head"><div><p class="eyebrow">PAIR SUITABILITY</p><h2>Pairs to monitor</h2></div><span id="pair-recommendation-status" class="tag">Waiting for quotes</span></div><p class="muted">Ranks only supported FX symbols using quote freshness, full broker trade mode and spread of 2.0 pips or less. This is a watchlist filter, not a buy/sell signal.</p><div class="table-wrap"><table class="market-table"><thead><tr><th>Pair</th><th>Spread</th><th>Quote age</th><th>Assessment</th></tr></thead><tbody id="pair-recommendation-rows"><tr><td colspan="4">Waiting for fresh MT5 FX quotes.</td></tr></tbody></table></div><div class="panel-head"><div><p class="eyebrow">HISTORICAL DATA</p><h2>M5 candle collection</h2></div><span id="candle-coverage-status" class="tag">Waiting for MT5 candles</span></div><div class="table-wrap"><table class="market-table"><thead><tr><th>Pair</th><th>Candles</th><th>Oldest</th><th>Latest</th></tr></thead><tbody id="candle-coverage-rows"><tr><td colspan="4">No historical candles yet.</td></tr></tbody></table></div><div class="notice"><strong>Strategy testing:</strong> EURUSD needs at least 600 M5 candles to begin (500 training + one 100-candle out-of-sample fold). Each additional 100 candles adds another distinct out-of-sample fold; up to the latest 5,000 candles are evaluated. and your confirmed research cost assumptions before it can enter testing. No strategy is ranked from incomplete data.</div></section>
       <section class="panel market-panel" id="experimental-demo-panel">
-        <div class="panel-head"><div><h2>Automatic demo experiment</h2></div><span id="experiment-status" class="tag">Loading...</span></div>
+        <div class="panel-head"><div><h2>Automatic demo experiment</h2></div><span id="experiment-status" class="tag">Loading…</span></div>
         <p class="notice">Runs EURUSD M5 trend and pullback confirmation automatically on FBS-Demo. Experimental signals are not historically validated; no live-money orders are allowed. The saved risk, allocation, daily loss and broker checks still apply. The saved Maximum open positions applies after the upgraded MT5 EA verifies hedging capability and portfolio exposure. Older or netting terminals remain limited to one position.</p>
-        <p id="experiment-position-capacity" class="muted" aria-live="polite">Checking MT5 position capacity...</p>
+        <p id="experiment-position-capacity" class="muted" aria-live="polite">Checking MT5 position capacity…</p>
         <div class="auth-actions"><button type="button" id="start-experiment" disabled>Start demo experiment</button><button type="button" id="pause-experiment" class="secondary" disabled>Pause experiment</button></div>
         <p id="experiment-message" class="form-message" role="status" aria-live="polite">Waiting for the saved configuration.</p>
         <div class="performance-summary">
@@ -168,13 +168,13 @@
           <button type="submit" id="save-backtest-costs">Save cost profile</button>
           <p id="backtest-cost-message" class="form-message" role="status" aria-live="polite"></p>
         </form>
-        <div class="notice" id="minimum-lot-affordability" role="status" aria-live="polite">Calculating whether the broker minimum lot fits your risk budget...</div>
+        <div class="notice" id="minimum-lot-affordability" role="status" aria-live="polite">Calculating whether the broker minimum lot fits your risk budget…</div>
         <div class="panel-head"><div><p class="eyebrow">EURUSD TESTING GATE</p><h2>Testing eligibility</h2></div></div>
         <div class="table-wrap"><table class="market-table"><thead><tr><th>Pair</th><th>M5 candles</th><th>Cost profile</th><th>Testing gate</th></tr></thead><tbody id="backtest-readiness-rows"><tr><td colspan="4">Checking candle and cost coverage.</td></tr></tbody></table></div>
         <div class="panel-head"><div><p class="eyebrow">OFFLINE WALK-FORWARD</p><h2>Strategy test results</h2></div><button id="run-backtest-button" type="button" disabled>Run backtest for selected pair</button></div><label for="backtest-strategy">Strategy to test</label><select id="backtest-strategy"><option value="all">All four strategies</option><option value="sma_10_30_atr">SMA 10/30</option><option value="ema_8_21_atr">EMA 8/21</option><option value="rsi_14_reentry">RSI 14 re-entry</option><option value="ema_rsi_pullback_atr">EMA/RSI pullback</option></select><p id="backtest-run-message" class="form-message" role="status" aria-live="polite">Testing unlocks when EURUSD has 15,000 completed M5 candles and a confirmed cost profile (three independent 5,000-candle windows; each has 500 warm-up candles and 4,500 out-of-sample candles).</p><div class="table-wrap"><table class="market-table"><thead><tr><th>Pair</th><th>Strategy</th><th>Validation</th><th>Last saved</th><th>Latest attempt (this browser)</th><th>OOS trades</th><th>OOS net</th><th>OOS drawdown</th><th>Trade log / folds</th></tr></thead><tbody id="backtest-results-rows"><tr><td colspan="9">No backtests completed yet.</td></tr></tbody></table></div><p class="notice">Tests use completed M5 bars, explicit broker costs and three non-overlapping historical windows. Each window has 500 warm-up candles and 4,500 out-of-sample candles; equity resets between windows. Every window must pass independently under normal and stressed costs. Expand a result to inspect each window and every OOS trade. Results marked legacy were calculated before the corrected 250-candle history; rerun them before comparing with new results. Eligible results are candidates for demo forward-testing only. No trades are placed and strategy ranking is not automatic.</p>
       </section>
     </section>
-    <footer>FXBot | Demo-first development | Trading involves risk. No returns are guaranteed.</footer>
+    <footer>FXBot · Demo-first development · Trading involves risk. No returns are guaranteed.</footer>
   </main>
 </body>
 </html>
