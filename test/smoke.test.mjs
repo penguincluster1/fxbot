@@ -8,11 +8,11 @@ test("dashboard explains minimum-lot affordability without relaxing risk control
   assert.match(html, /minimum-lot-affordability/);
   assert.match(app, /renderMinimumLotAffordability/);
   assert.match(app, /spread_points,volume_min/);
-  assert.match(app, /estimated allocation needed at this risk setting/);
+  assert.match(app, /estimated demo equity needed at this risk setting/);
   assert.match(app, /The bot will skip oversized minimum lots/);
 });
 
-test("dashboard is demo-only, supports Supabase auth and currency-neutral allocation", async () => {
+test("dashboard is demo-only, supports Supabase auth and broker demo equity", async () => {
   const html = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
   const app = await readFile(new URL("../public/app.js", import.meta.url), "utf8");
   assert.match(html, /FXBot/);
@@ -23,8 +23,8 @@ test("dashboard is demo-only, supports Supabase auth and currency-neutral alloca
   assert.match(html, /value="automatic"/i);
   assert.match(app, /auto_trading_enabled: false, live_trading_enabled: false/);
   assert.match(app, /Strategy-driven orders remain locked/);
-  assert.match(html, /starting-currency/);
-  assert.match(html, /USD: US Dollar/);
+  assert.doesNotMatch(html, /id="starting-currency"/);
+  assert.doesNotMatch(html, /id="starting-balance"/);
   assert.match(html, /max="5" step="0.05"/);
   assert.match(html, /daily-loss-auto/);
   assert.match(html, /max-positions-auto/);
@@ -35,8 +35,8 @@ test("dashboard is demo-only, supports Supabase auth and currency-neutral alloca
   assert.match(app, /sb_publishable_/);
   assert.match(app, /signInWithPassword/);
   assert.match(app, /signUp/);
-  assert.match(app, /starting_balance_amount/);
-  assert.match(app, /starting_balance_currency/);
+  assert.match(app, /verifiedDemoEquity/);
+  assert.doesNotMatch(app, /starting_balance_currency/);
   assert.match(app, /live_trading_enabled: false/);
 });
 

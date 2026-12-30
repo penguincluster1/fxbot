@@ -16,6 +16,7 @@ let orderTimer = null;
 let performanceTimer = null;
 let backtestProfiles = new Map();
 let affordabilityContext = null;
+let verifiedDemoEquity = null;
 const BACKTEST_STRATEGIES = ["sma_10_30_atr","ema_8_21_atr","rsi_14_reentry","ema_rsi_pullback_atr"];
 const BACKTEST_EVALUATOR_VERSION = "bounded-history-v2";
 let backtestRunning = false;
@@ -65,7 +66,7 @@ function recommendedMaxPositions(dailyLoss, risk) {
 }
 
 function updateRiskSummary() {
-
+  updateDemoEquityDisplay();
 }
 
 function updateRiskRecommendations() {
@@ -80,16 +81,15 @@ function updateRiskRecommendations() {
   updateRiskSummary();
 }
 
-function updateAllocationDisplay() {
-  const amount = Number($("starting-balance").value);
-  const currency = $("starting-currency").value;
+function updateDemoEquityDisplay() {
+  const amount = verifiedDemoEquity;
   const risk = Number($("risk").value);
-  if (!Number.isFinite(amount) || amount <= 0 || !Number.isFinite(risk)) return;
-  $("demo-target").textContent = money(amount, currency);
-  $("guard-allocation").textContent = money(amount, currency);
-  $("risk-budget").textContent = `${risk}% / ${money(amount * risk / 100, currency)}`;
+  const available = Number.isFinite(amount) && amount > 0;
+  $("demo-target").textContent = available ? money(amount, "USD") : "N/A";
+  $("guard-allocation").textContent = available ? money(amount, "USD") : "N/A";
+  $("risk-budget").textContent = Number.isFinite(risk) ? `${risk}% / ${available ? money(amount * risk / 100, "USD") : "N/A"}` : "N/A";
   renderMinimumLotAffordability();
-  if ($("guard-daily-loss")) $("guard-daily-loss").textContent = `${$("daily-loss").value ? $("daily-loss").value + "%" : "N/A"}`;
+  if ($("guard-daily-loss")) $("guard-daily-loss").textContent = $("daily-loss").value ? $("daily-loss").value + "%" : "N/A";
   if ($("guard-max-positions")) $("guard-max-positions").textContent = $("max-positions").value || "N/A";
 }
 
@@ -100,6 +100,7 @@ function showSession(session) {
   $("header-status").textContent = signedIn ? "Signed in" : "Not signed in";
   if (signedIn) $("user-email").textContent = session.user.email || "Account";
   if (!signedIn) {
+    verifiedDemoEquity = null;
     if (telemetryTimer) clearInterval(telemetryTimer);
     if (marketTimer) clearInterval(marketTimer);
     if (candleTimer) clearInterval(candleTimer);
@@ -114,7 +115,7 @@ function showSession(session) {
 
 async function loadSettings(userId) {
   const { data, error } = await supabase.from("bot_settings")
-    .select("mode,risk_per_trade_pct,daily_loss_limit_pct,max_open_positions,daily_loss_auto,max_open_positions_auto,starting_balance_amount,starting_balance_currency,live_trading_enabled")
+    .select("mode,risk_per_trade_pct,daily_loss_limit_pct,max_open_positions,daily_loss_auto,max_open_positions_auto,live_trading_enabled")
     .eq("user_id", userId).maybeSingle();
   if (error) throw error;
   if (!data) {
@@ -131,9 +132,7 @@ async function loadSettings(userId) {
   $("daily-loss").disabled = $("daily-loss-auto").checked;
   $("max-positions").disabled = $("max-positions-auto").checked;
   updateRiskRecommendations();
-  $("starting-balance").value = Number(data.starting_balance_amount);
-  $("starting-currency").value = data.starting_balance_currency || "USD";
-  updateAllocationDisplay();
+  updateDemoEquityDisplay();
   await Promise.allSettled([loadBacktestCostEditor(userId), loadBacktestReadiness(userId), loadBacktestEvaluations(userId)]);
 }
 
@@ -149,8 +148,8 @@ function diagnosticReasonText(result) {
     fresh_tradeable_eurusd_quote_required: "A fresh EURUSD quote with valid broker specifications and acceptable spread is required.",
     stop_distance_below_broker_minimum: "The stop distance is below the broker's minimum stop level. Increase the stop distance.",
     invalid_risk_calculation: "The broker risk calculation is unavailable. No order was created.",
-    minimum_lot_exceeds_risk_budget: "The broker minimum lot exceeds your saved risk budget. Increase neither the lot nor the risk limit; adjust the stop distance or allocation only if appropriate.",
-    risk_or_margin_budget_exceeded: "The order exceeds the saved risk or allocation margin cap."
+    minimum_lot_exceeds_risk_budget: "The broker minimum lot exceeds your saved risk budget. Increase neither the lot nor the risk limit; No order was created.",
+    risk_or_margin_budget_exceeded: "The order exceeds the saved risk or demo margin budget."
   };
   let text = messages[result?.reason] || ("Order not queued: " + String(result?.reason || "unknown_block"));
   if (result?.reason === "minimum_lot_exceeds_risk_budget") {
@@ -198,17 +197,17 @@ function experimentCapacity(settings,broker,now=Date.now()){
 async function loadExperiment(userId){
   const body=$("experiment-trade-rows");if(!body)return;
   const [settings,performance,reviews,broker,learning,entryLearning,entryEvidence,stopLearning,stopEvidence]=await Promise.all([
-    supabase.from("bot_settings").select("experimental_demo_enabled,mode,environment,live_trading_enabled,starting_balance_currency,max_open_positions").eq("user_id",userId).maybeSingle(),
+    supabase.from("bot_settings").select("experimental_demo_enabled,mode,environment,live_trading_enabled,max_open_positions").eq("user_id",userId).maybeSingle(),
     supabase.from("fxbot_experiment_performance").select("*").eq("user_id",userId).order("created_at",{ascending:false}).limit(100),
     supabase.from("fxbot_experiment_reviews").select("candle_open,side,outcome,reason,features,observed_at").eq("user_id",userId).order("candle_open",{ascending:false}).limit(25),
-    supabase.from("broker_connections").select("environment,broker_server,connection_status,terminal_connected,last_heartbeat_at,open_positions,execution_protocol,hedging_supported,exposure_valid,exposure_observed_at,pending_orders").eq("user_id",userId).eq("broker","FBS").eq("platform","MT5").maybeSingle(),
+    supabase.from("broker_connections").select("environment,broker_server,account_currency,connection_status,terminal_connected,last_heartbeat_at,open_positions,execution_protocol,hedging_supported,exposure_valid,exposure_observed_at,pending_orders").eq("user_id",userId).eq("broker","FBS").eq("platform","MT5").maybeSingle(),
     supabase.from("fxbot_learning_summary").select("scope,arm,n,wins,net_usd,avg_r,comparison_n,comparison_mean_r,comparison_sd_r").eq("user_id",userId).eq("scope","all"),
     supabase.from("fxbot_entry_learning_summary").select("side,arm,opportunities,closed_trades,waits,blocked_or_no_fill,unresolved,net_usd,comparison_closed").eq("user_id",userId),
     supabase.from("fxbot_entry_learning_evidence").select("side,baseline_closed,reclaim_closed,paired_days,mean_delta_r,sd_delta_r,baseline_mean_r,reclaim_mean_r").eq("user_id",userId),
     supabase.from("fxbot_stop_learning_summary").select("side,arm,opportunities,closed_trades,blocked_or_no_fill,unresolved,estimated_stop_hits,net_usd,realized_drawdown_r,comparison_closed").eq("user_id",userId),
     supabase.from("fxbot_stop_learning_evidence").select("side,challenger,baseline_closed,challenger_closed,paired_days,mean_delta_r,sd_delta_r,challenger_mean_r,baseline_max_dd_r,challenger_max_dd_r").eq("user_id",userId)
   ]);
-  const s=settings.data,armed=s?.experimental_demo_enabled===true,canStart=s?.mode==="automatic"&&s?.environment==="demo"&&s?.live_trading_enabled===false&&s?.starting_balance_currency==="USD";
+  const s=settings.data,armed=s?.experimental_demo_enabled===true,canStart=s?.mode==="automatic"&&s?.environment==="demo"&&s?.live_trading_enabled===false&&broker.data?.environment==="demo"&&broker.data?.broker_server==="FBS-Demo"&&broker.data?.account_currency==="USD";
   $("experiment-status").textContent=settings.error||!s?"Configuration unavailable":armed&&canStart?"Armed · demo only":armed?"Armed · blocked by configuration":"Paused";
   $("experiment-status").className="tag"+(!settings.error&&armed&&canStart?" green":"");
   $("start-experiment").disabled=Boolean(settings.error)||!canStart||armed;
@@ -248,13 +247,13 @@ async function loadExperiment(userId){
     const enough=a>=20&&b>=20&&d>=5&&v?.sd_delta_r!=null&&v?.mean_delta_r!=null&&
       v?.baseline_mean_r!=null&&v?.reclaim_mean_r!=null&&[delta,sd,Number(v.baseline_mean_r),Number(v.reclaim_mean_r)].every(Number.isFinite)&&sd>=0;
     const supported=enough&&Math.abs(delta)>=.05&&Math.abs(delta)>1.96*sd/Math.sqrt(d)&&(delta>0?Number(v.reclaim_mean_r):Number(v.baseline_mean_r))>0;
-    return side.toUpperCase()+": "+(supported?"favors "+(delta>0?"reclaim":"breakout"):"collecting evidence")+
-      " · "+a+"/20 breakout, "+b+"/20 reclaim on "+d+" paired days";
+    return side.toUpperCase()+": "+(supported?"favors "+(delta>0?"reclaim / continuation":"breakout"):"collecting evidence")+
+      " · "+a+"/20 breakout, "+b+"/20 active challenger on "+d+" paired days";
   };
   $("entry-learning-status").textContent=entryLearning.error||entryEvidence.error?"Entry feedback unavailable; the execution service falls back to baseline if its read fails.":
     phase("buy")+" | "+phase("sell")+". Fixed-exit comparison; no risk changes.";
   renderExperimentRows($("entry-learning-rows"),entryRows.sort((a,b)=>a.side.localeCompare(b.side)||a.arm.localeCompare(b.arm)).map(x=>[
-    x.side.toUpperCase()+" / "+(x.arm==="reclaim"?"Pullback reclaim":"Breakout"),x.opportunities,x.closed_trades,x.waits,x.blocked_or_no_fill,x.unresolved,
+    x.side.toUpperCase()+" / "+(x.arm==="reclaim"?"Reclaim / continuation":"Breakout"),x.opportunities,x.closed_trades,x.waits,x.blocked_or_no_fill,x.unresolved,
     x.net_usd==null?"N/A":money(x.net_usd,"USD"),x.comparison_closed
   ]),8,"No forward entry observations yet.");
   const stopRows=stopLearning.data||[],stopStats=stopEvidence.data||[];
@@ -282,7 +281,7 @@ async function loadExperiment(userId){
       new Date(x.candle_open).toISOString().slice(0,16).replace("T"," ")+" UTC",
       experimentReason(x.outcome)+(x.side?" · "+x.side.toUpperCase():""),
       experimentReason(x.reason),
-      [x.features?.session?String(x.features.session):null,x.features?.entry_arm?"Entry "+String(x.features.entry_side||"").toUpperCase()+" "+experimentReason(x.features.entry_arm):null,x.features?.entry_phase?experimentReason(x.features.entry_phase):null,x.features?.learning_arm?"Exit "+experimentReason(x.features.learning_arm):null,x.features?.stop_arm?"Stop "+experimentReason(x.features.stop_arm)+" ("+x.features.stop_atr+"× ATR)":null,x.features?.learning_phase?experimentReason(x.features.learning_phase):null,Number.isFinite(Number(x.features?.atr_points))?"ATR "+Number(x.features.atr_points).toFixed(1)+" pts":null,x.features?.minimum_lot_risk_usd!=null?"Minimum risk "+money(x.features.minimum_lot_risk_usd,"USD")+" / budget "+money(x.features.risk_budget_usd,"USD"):null].filter(Boolean).join(" · ")||"N/A"
+      [x.features?.session?String(x.features.session):null,x.features?.entry_arm?"Entry "+String(x.features.entry_side||"").toUpperCase()+" "+experimentReason(x.features.entry_arm):null,x.features?.entry_phase?experimentReason(x.features.entry_phase):null,x.features?.entry_setup?experimentReason(x.features.entry_setup):null,x.features?.learning_arm?"Exit "+experimentReason(x.features.learning_arm):null,x.features?.stop_arm?"Stop "+experimentReason(x.features.stop_arm)+" ("+x.features.stop_atr+"× ATR)":null,x.features?.learning_phase?experimentReason(x.features.learning_phase):null,Number.isFinite(Number(x.features?.atr_points))?"ATR "+Number(x.features.atr_points).toFixed(1)+" pts":null,x.features?.minimum_lot_risk_usd!=null?"Minimum risk "+money(x.features.minimum_lot_risk_usd,"USD")+" / budget "+money(x.features.risk_budget_usd,"USD"):null].filter(Boolean).join(" · ")||"N/A"
     ]),4,"No completed-candle assessments yet.");
   }
 }
@@ -292,9 +291,9 @@ async function setExperimentArmed(value){
   const {data:{user}}=await supabase.auth.getUser();
   if(!user){message(note,"Sign in again.","error");return;}
   let query=supabase.from("bot_settings").update({experimental_demo_enabled:value,updated_at:new Date().toISOString()}).eq("user_id",user.id);
-  if(value)query=query.eq("mode","automatic").eq("environment","demo").eq("live_trading_enabled",false).eq("starting_balance_currency","USD");
+  if(value)query=query.eq("mode","automatic").eq("environment","demo").eq("live_trading_enabled",false);
   const {data,error}=await query.select("experimental_demo_enabled").maybeSingle();
-  message(note,error||data?.experimental_demo_enabled!==value?(error?.message||"Configuration does not permit this change. Save Automatic (demo only) and USD first."):value?"Armed. The MT5 host scans fresh completed candles automatically. No order is guaranteed.":"Paused. No new experimental orders will be claimed; already claimed or open trades retain their existing stop/target.",error||data?.experimental_demo_enabled!==value?"error":"success");
+  message(note,error||data?.experimental_demo_enabled!==value?(error?.message||"Configuration does not permit this change. Save Automatic (demo only) and connect a verified USD demo account first."):value?"Armed. The MT5 host scans fresh completed candles automatically. No order is guaranteed.":"Paused. No new experimental orders will be claimed; already claimed or open trades retain their existing stop/target.",error||data?.experimental_demo_enabled!==value?"error":"success");
   await loadExperiment(user.id);
 }
 
@@ -428,11 +427,12 @@ async function queueDemoDiagnosticOrder(event) {
 
 async function loadBrokerTelemetry(userId) {
   const { data, error } = await supabase.from("broker_connections")
-    .select("account_login,broker_server,broker_company,account_currency,account_balance,account_equity,open_positions,connection_status,terminal_connected,last_heartbeat_at")
+    .select("account_login,environment,broker_server,broker_company,account_currency,account_balance,account_equity,open_positions,connection_status,terminal_connected,last_heartbeat_at")
     .eq("user_id", userId).eq("broker", "FBS").eq("platform", "MT5")
     .order("updated_at", { ascending: false }).limit(1).maybeSingle();
 
   if (error) {
+    verifiedDemoEquity = null; updateDemoEquityDisplay();
     $("broker-status").textContent = "Telemetry unavailable";
     $("broker-status").className = "tag";
     $("broker-balance").textContent = "N/A";
@@ -444,6 +444,7 @@ async function loadBrokerTelemetry(userId) {
   }
 
   if (!data) {
+    verifiedDemoEquity = null; updateDemoEquityDisplay();
     $("broker-status").textContent = "Awaiting first heartbeat";
     $("broker-status").className = "tag";
     $("broker-balance").textContent = "N/A";
@@ -458,6 +459,8 @@ async function loadBrokerTelemetry(userId) {
   const fresh = lastSeen && (Date.now() - lastSeen.getTime()) <= 45000;
   const connected = data.connection_status === "connected" && data.terminal_connected && fresh;
   const currency = data.account_currency || "";
+  verifiedDemoEquity = connected && data.environment==="demo" && data.broker_server==="FBS-Demo" && currency==="USD" && Number(data.account_equity)>0 ? Number(data.account_equity) : null;
+  updateDemoEquityDisplay();
   const brokerMoney = (value) => value == null ? "N/A" : money(value, currency || "USD");
 
   $("broker-status").textContent = connected ? "Connected · Demo" : "Heartbeat stale / disconnected";
@@ -597,8 +600,8 @@ function renderMinimumLotAffordability() {
   const minLot = Number(s.volume_min), step = Number(s.volume_step);
   const spread = Number(s.spread_points || 0), slip = Number(p.slippage_points_per_side || 0);
   const commission = Number(p.commission_per_lot_round_turn || 0);
-  const riskPct = Number($("risk").value), allocation = Number($("starting-balance").value);
-  if (![point,tick,tickValue,minLot,step,riskPct,allocation].every(Number.isFinite) || point<=0 || tick<=0 || tickValue<=0 || minLot<=0) {
+  const riskPct = Number($("risk").value), equity = verifiedDemoEquity;
+  if (![point,tick,tickValue,minLot,step,riskPct,equity].every(Number.isFinite) || point<=0 || tick<=0 || tickValue<=0 || minLot<=0 || equity<=0) {
     node.textContent = "Contract data is incomplete; affordability cannot be estimated safely.";
     return;
   }
@@ -606,14 +609,14 @@ function renderMinimumLotAffordability() {
   const stopRiskPerLot = stopPoints * point / tick * tickValue;
   const estimatedCostPerLot = (spread + 2*slip) * point / tick * tickValue + commission;
   const minimumLotRisk = (stopRiskPerLot + estimatedCostPerLot) * minLot;
-  const budget = allocation * riskPct / 100;
-  const requiredAllocation = minimumLotRisk / (riskPct / 100);
+  const budget = equity * riskPct / 100;
+  const requiredEquity = minimumLotRisk / (riskPct / 100);
   const affordable = minimumLotRisk <= budget + 1e-9;
   node.textContent = "EURUSD estimate (1.5× ATR stop): minimum-lot risk " + money(minimumLotRisk,ctx.currency) +
     " vs budget " + money(budget,ctx.currency) + ". " +
     (affordable ? "Minimum lot fits this risk budget." :
     "Minimum lot exceeds budget by " + money(minimumLotRisk-budget,ctx.currency) +
-    "; estimated allocation needed at this risk setting: " + money(requiredAllocation,ctx.currency) + ".") +
+    "; estimated demo equity needed at this risk setting: " + money(requiredEquity,ctx.currency) + ".") +
     " Includes current spread, saved slippage and commission; actual fills and stop distance can differ. The bot will skip oversized minimum lots.";
 }
 
@@ -1044,12 +1047,9 @@ $("settings-form").addEventListener("submit", async (event) => {
   const risk = Number($("risk").value);
   const dailyLoss = Number($("daily-loss").value);
   const maxPositions = Number($("max-positions").value);
-  const allocation = Number($("starting-balance").value);
-  const currency = $("starting-currency").value;
-  if (!(allocation > 0 && allocation <= 1000000) || !/^[A-Z]{3}$/.test(currency) ||
-      !(risk > 0 && risk <= 5) || !(dailyLoss > 0 && dailyLoss <= 20) ||
+  if (!(risk > 0 && risk <= 5) || !(dailyLoss > 0 && dailyLoss <= 20) ||
       !(maxPositions >= 1 && maxPositions <= 5 && Number.isInteger(maxPositions))) {
-    return message(settingsMessage, "Check the allocation, currency, risk, daily loss and position limits.", "error");
+    return message(settingsMessage, "Check the risk, daily loss and position limits.", "error");
   }
   $("save-settings").disabled = true;
   message(settingsMessage, "Saving…");
@@ -1058,23 +1058,20 @@ $("settings-form").addEventListener("submit", async (event) => {
     daily_loss_limit_pct: dailyLoss, max_open_positions: maxPositions,
     daily_loss_auto: $("daily-loss-auto").checked,
     max_open_positions_auto: $("max-positions-auto").checked,
-    starting_balance_amount: allocation, starting_balance_currency: currency,
     auto_trading_enabled: false, live_trading_enabled: false,
-    ...(mode!=="automatic"||currency!=="USD"?{experimental_demo_enabled:false}:{}),
+    ...(mode!=="automatic"?{experimental_demo_enabled:false}:{}),
     environment: "demo", updated_at: new Date().toISOString()
   });
   $("save-settings").disabled = false;
   if (error) return message(settingsMessage, error.message, "error");
-  updateAllocationDisplay();
+  updateDemoEquityDisplay();
   loadExperiment(user.id).catch(e=>console.error("Experimental demo load failed",e));
-  message(settingsMessage, mode === "automatic" ? "Automatic demo preference saved. Use the separate experiment panel to start or pause experimental execution. Strategy-driven orders remain locked until validated and separately armed; manual diagnostics remain separate. Live trading remains disabled." : "Configuration saved. Auto limits recalculate from risk; manual limits remain as entered. Allocation caps future demo risk, not broker balance.", "success");
+  message(settingsMessage, mode === "automatic" ? "Automatic demo preference saved. Use the separate experiment panel to start or pause experimental execution. Strategy-driven orders remain locked until validated and separately armed; manual diagnostics remain separate. Live trading remains disabled." : "Configuration saved. Auto limits recalculate from risk; manual limits remain as entered. Risk is calculated from verified demo equity.", "success");
 });
 
-$("starting-balance").addEventListener("input", updateAllocationDisplay);
-$("starting-currency").addEventListener("change", updateAllocationDisplay);
 $("risk").addEventListener("input", () => {
   updateRiskRecommendations();
-  updateAllocationDisplay();
+  updateDemoEquityDisplay();
 });
 $("daily-loss").addEventListener("input", () => {
   $("daily-loss-auto").checked = false;

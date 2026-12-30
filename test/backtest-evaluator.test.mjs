@@ -116,7 +116,7 @@ test("authenticated 15k-candle handler saves a single versioned run and returns 
     fetch:async(url,opts)=>{
       if(url.includes("/auth/v1/user"))return response({id:"mock-user"});
       const u=new URL(url),table=u.pathname.split("/").at(-1);
-      if(table==="broker_connections")return response([{environment:"demo",broker_server:"FBS-Demo",account_currency:"USD"}]);
+      if(table==="broker_connections")return response([{environment:"demo",broker_server:"FBS-Demo",account_currency:"USD",account_equity:20000}]);
       if(table==="bot_settings")return response([{starting_balance_amount:250,starting_balance_currency:"USD",risk_per_trade_pct:.25,daily_loss_limit_pct:10}]);
       if(table==="backtest_cost_profiles")return response([{...cost,costs_confirmed:true,updated_at:"2026-12-27"}]);
       if(table==="market_symbol_snapshots")return response([{specifications:{swap_multipliers:cost.swap_multipliers,broker_utc_offset_seconds:7200}}]);
@@ -135,7 +135,7 @@ test("authenticated 15k-candle handler saves a single versioned run and returns 
   assert.equal(data.candles,15000);assert.equal(data.results.length,1);
   assert.equal(row.run_id,id);assert.equal(row.evaluator_version,"bounded-history-v2");
   assert.equal(saved.length,1);assert.equal(saved[0].sample_trades,row.out_of_sample.metrics.trade_count);
-  assert.equal(saved[0].metrics.run_id,id);assert.equal(saved[0].metrics.evaluator_version,row.evaluator_version);
+  assert.equal(saved[0].metrics.allocation_usd,20000);assert.equal(saved[0].metrics.run_id,id);assert.equal(saved[0].metrics.evaluator_version,row.evaluator_version);
   assert.equal(row.windows.length,3);assert.equal(row.out_of_sample.candles,13500);
   assert.equal(row.execution_enabled,false);assert.equal(data.execution_enabled,false);
 });

@@ -20,7 +20,7 @@ The EA's `IsExpectedDemo()` requires both:
 - MT5 account trade mode = demo.
 - MT5 server name = `FBS-Demo`.
 
-The Python bridge independently rejects non-demo or wrong-server heartbeat, command polls and execution results. The backend also checks the stored FBS/MT5 demo connection and exact account login. The current SQL claim function requires USD account/allocation currency and `live_trading_enabled=false`.
+The Python bridge independently rejects non-demo or wrong-server heartbeat, command polls and execution results. The backend also checks the stored FBS/MT5 demo connection and exact account login. The current SQL claim function requires USD demo account currency and `live_trading_enabled=false`.
 
 ## EA telemetry schedule
 
@@ -75,7 +75,7 @@ The SQL claim function independently checks:
 - automatic mode, demo environment and `auto_trading_enabled=true`;
 - `live_trading_enabled=false`;
 - FBS MT5, FBS-Demo, exact account login, connected terminal and heartbeat younger than 45 seconds;
-- USD account/allocation currency and positive equity;
+- USD demo account currency and positive equity;
 - daily loss and max-position gates;
 - approved, unexpired signal and queued EURUSD market order;
 - complete, recent strategy evaluation with at least 30 sample trades and `eligible_for_demo_forward_test`;
@@ -110,7 +110,7 @@ The diagnostic RPC is not executable by `anon` or `authenticated`; only the serv
 
 The dashboard confirmation is an explicit order request, not a guaranteed fill. The EA polls approximately every five seconds. If the queue remains unresolved, the dashboard blocks a second order. If a lease expires, reconcile MT5 positions/deals before retrying.
 
-The diagnostic order is limited to EURUSD, FBS-Demo, USD account/allocation, one outstanding order, and stop/target distances within the server-validated bounds. It does not enable automatic strategy trading and does not weaken the strategy validation gate.
+The diagnostic order is limited to EURUSD, FBS-Demo, USD demo account, one outstanding order, and stop/target distances within the server-validated bounds. It does not enable automatic strategy trading and does not weaken the strategy validation gate.
 
 ## Remaining limitations
 

@@ -148,11 +148,17 @@ export function evaluateExperimental(bars:any[],point:number,now:number) {
   const baselineSell=trendSell&&slow-fast>0.15*atr*point&&bodyRatio>=0.45&&close<previousLow;
   const reclaimBuy=trendBuy&&fast-slow>0.20*atr*point&&bodyRatio>=0.55&&close>prevClose;
   const reclaimSell=trendSell&&slow-fast>0.20*atr*point&&bodyRatio>=0.55&&close<prevClose;
-  const side=baselineBuy||reclaimBuy?"buy":baselineSell||reclaimSell?"sell":null;
+  // Momentum continuation is a second setup inside the more active challenger.
+  // It does not require a fresh pullback, but requires trend, close beyond the
+  // previous bar, a directional body and a bounded distance from the fast EMA.
+  const continuationBuy=fast>slow&&slow>prevSlow&&fast-slow>0.15*atr*point&&close>open&&close>previousHigh&&bodyRatio>=0.45&&close-fast<=1.5*atr*point&&close>fast;
+  const continuationSell=fast<slow&&slow<prevSlow&&slow-fast>0.15*atr*point&&close<open&&close<previousLow&&bodyRatio>=0.45&&fast-close<=1.5*atr*point&&close<fast;
+  const side=baselineBuy||reclaimBuy||continuationBuy?"buy":baselineSell||reclaimSell||continuationSell?"sell":null;
   const baseline=side==="buy"?baselineBuy:side==="sell"?baselineSell:false;
   const reclaim=side==="buy"?reclaimBuy:side==="sell"?reclaimSell:false;
+  const continuation=side==="buy"?continuationBuy:side==="sell"?continuationSell:false;
   Object.assign(features,{entry_body_ratio:bodyRatio,entry_opportunity:side!==null,entry_side:side,
-    entry_baseline_signal:baseline,entry_reclaim_signal:reclaim});
+    entry_baseline_signal:baseline,entry_reclaim_signal:reclaim||continuation,entry_pullback_reclaim_signal:reclaim,entry_continuation_signal:continuation});
   if(!baseline)return result(bodyRatio<0.45?"entry_confirmation_missing":"trend_pullback_confirmation_missing");
   const stopPoints=Math.ceil(1.25*atr),targetPoints=Math.ceil(1.9*atr);
   return result("trend_pullback_confirmed",side,stopPoints,targetPoints);
@@ -183,10 +189,10 @@ function learningArm(rows:any[],side:string,candle:string,userId:string){
 }
 
 // Independent BUY/SELL entry policy: fixed 40% comparison (20% per
-// arm), 60% baseline/evidence-supported entry with ordinary exit learning.
+// arm), 60% available/evidence-supported entry with ordinary exit learning.
 // No pooling BUY and SELL; no promotion from a small or negative sample.
-const ENTRY_POLICY="entry_feedback_v1";
-function entryLearningArm(rows:any[],side:string,candle:string,userId:string){
+const ENTRY_POLICY="entry_feedback_v2";
+function entryLearningArm(rows:any[],side:string,candle:string,userId:string,challengerOnly=false){
   const key=userId+"|"+candle+"|"+side+"|"+ENTRY_POLICY;
   let h=2166136261;for(let i=0;i<key.length;i++)h=Math.imul(h^key.charCodeAt(i),16777619);
   const bucket=(h>>>0)%100,comparison=bucket<40;
@@ -200,7 +206,7 @@ function entryLearningArm(rows:any[],side:string,candle:string,userId:string){
     if(Math.abs(delta)>=0.05&&Math.abs(delta)>uncertainty&&(delta>0?avgB:avgA)>0)
       supported={preferred:delta>0?"reclaim":"breakout",baseline_closed:nA,reclaim_closed:nB,paired_days:days,delta_r:delta,uncertainty_r:uncertainty};
   }
-  const arm=comparison?(bucket<20?"breakout":"reclaim"):(supported?.preferred??"breakout");
+  const arm=comparison?(bucket<20?"breakout":"reclaim"):(supported?.preferred??(challengerOnly?"reclaim":"breakout"));
   return {entry_policy:ENTRY_POLICY,entry_arm:arm,entry_comparison:comparison,
     entry_phase:supported?"evidence_weighted":"collecting_evidence",entry_evidence:supported};
 }
@@ -263,12 +269,13 @@ async function produceExperimentalOrder(userId:string,login:string) {
   if(decision.features.entry_opportunity===true){
     try{
       const stats=await rows("fxbot_entry_learning_evidence?user_id=eq."+userId+"&select=side,baseline_closed,reclaim_closed,paired_days,mean_delta_r,sd_delta_r,baseline_mean_r,reclaim_mean_r");
-      const learning=entryLearningArm(stats,String(decision.features.entry_side),candle,userId);
+      const learning=entryLearningArm(stats,String(decision.features.entry_side),candle,userId,decision.features.entry_baseline_signal!==true&&decision.features.entry_reclaim_signal===true);
       Object.assign(decision.features,learning);
       const selected=learning.entry_arm==="reclaim"?decision.features.entry_reclaim_signal:decision.features.entry_baseline_signal;
       if(selected===true){
         decision.side=String(decision.features.entry_side);
-        decision.reason=learning.entry_arm==="reclaim"?"trend_reclaim_confirmed":"trend_pullback_confirmed";
+        decision.features.entry_setup=learning.entry_arm==="breakout"?"breakout":decision.features.entry_pullback_reclaim_signal===true?"pullback_reclaim":"trend_continuation";
+        decision.reason=decision.features.entry_setup==="trend_continuation"?"trend_continuation_confirmed":learning.entry_arm==="reclaim"?"trend_reclaim_confirmed":"trend_pullback_confirmed";
         decision.stopPoints=Math.ceil(1.25*Number(decision.features.atr_points));
         decision.targetPoints=Math.ceil(1.9*Number(decision.features.atr_points));
       }else{
@@ -313,15 +320,19 @@ async function produceExperimentalOrder(userId:string,login:string) {
     p_user_id:userId,p_account_login:login,p_candle_open:candle,p_side:decision.side,
     p_stop_points:decision.stopPoints,p_target_points:decision.targetPoints,p_features:decision.features
   });
-  // Transient quote/heartbeat gaps may recover during this candle.
-  if(!result?.queued&&!["awaiting_fresh_quote","verified_fbs_demo_account_required","experiment_not_armed","candle_already_reviewed","awaiting_post_fill_exposure","awaiting_verified_portfolio_exposure"].includes(result?.reason))
+  // Retry temporary capacity blocks on the same still-fresh candle. Record a
+  // final blocked review near the end of its two-minute eligibility window.
+  const capacityWait=["max_open_positions_reached","netting_account_single_position_limit","legacy_ea_single_position_limit","existing_pending_order","unresolved_order_requires_reconciliation"].includes(result?.reason);
+  const transient=["awaiting_fresh_quote","verified_fbs_demo_account_required","experiment_not_armed","candle_already_reviewed","awaiting_post_fill_exposure","awaiting_verified_portfolio_exposure"].includes(result?.reason);
+  const nearExpiry=Date.now()-Date.parse(candle)-M5_MS>=105000;
+  if(!result?.queued&&!transient&&(!capacityWait||nearExpiry))
     await recordExperimentalReview(userId,candle,decision,result??{reason:"queue_unavailable"});
   return {...(result??{queued:false,reason:"queue_unavailable"}),mode:"experimental"};
 }
 
 async function produceDemoOrder(userId:string,login:string){
   const [settingsRows,brokerRows]=await Promise.all([
-    rows("bot_settings?user_id=eq."+userId+"&select=mode,environment,starting_balance_amount,starting_balance_currency,risk_per_trade_pct,daily_loss_limit_pct,max_open_positions,auto_trading_enabled,experimental_demo_enabled,live_trading_enabled&limit=1"),
+    rows("bot_settings?user_id=eq."+userId+"&select=mode,environment,risk_per_trade_pct,daily_loss_limit_pct,max_open_positions,auto_trading_enabled,experimental_demo_enabled,live_trading_enabled&limit=1"),
     rows("broker_connections?user_id=eq."+userId+"&broker=eq.FBS&platform=eq.MT5&select=environment,broker_server,account_login,account_currency,account_equity,open_positions,connection_status,terminal_connected,last_heartbeat_at&limit=1")
   ]);
   const s=settingsRows[0],b=brokerRows[0];
@@ -334,9 +345,9 @@ async function produceDemoOrder(userId:string,login:string){
     return {queued:false,reason:"verified_fbs_demo_account_required"};
   // Experimental mode takes precedence over validated production; never blend them.
   if(s.experimental_demo_enabled===true)return await produceExperimentalOrder(userId,login);
-  const allocation=Math.min(Number(s.starting_balance_amount),Number(b.account_equity));
+  const allocation=Number(b.account_equity);
   const riskPct=Number(s.risk_per_trade_pct),riskBudget=allocation*riskPct/100;
-  if(!(allocation>0&&riskPct>0&&riskBudget>0))return {queued:false,reason:"invalid_allocation_or_risk"};
+  if(!(allocation>0&&riskPct>0&&riskBudget>0))return {queued:false,reason:"invalid_equity_or_risk"};
   if(Number(b.open_positions)>=Number(s.max_open_positions))return {queued:false,reason:"max_open_positions_reached"};
   const dayStart=new Date();dayStart.setUTCHours(0,0,0,0);
   const [baselineRows,quotes,bars,evaluations,activeOrders]=await Promise.all([

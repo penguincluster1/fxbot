@@ -29,7 +29,7 @@ This directory describes the **implemented repository as it exists today**. It i
 
 A dashboard setting of `mode=automatic` is only a preference. Actual order creation and execution require additional gates, including `auto_trading_enabled=true`, an eligible strategy evaluation, a current approved signal, a fresh FBS-Demo heartbeat and quote, valid risk/margin, and local EA checks. A candidate or a strategy-review result does not place an order.
 
-The configured allocation is a risk/margin cap; it is not the broker's account balance. The broker's account currency and server remain authoritative.
+Risk sizing uses verified FBS-Demo USD equity directly, without a separate allocation cap. The broker's account currency and server remain authoritative.
 
 ## Source of truth
 

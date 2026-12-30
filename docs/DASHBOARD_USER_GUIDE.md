@@ -8,16 +8,16 @@ Open the deployed FXBot dashboard and sign in or create an account using Supabas
 
 The dashboard separates:
 
-- **Configured demo allocation**: the operator-defined cap used for risk sizing/margin checks.
+- **Demo risk capital**: verified broker equity used for risk sizing.
 - **FBS demo balance/equity**: broker-reported account values in the account's actual currency.
 - **Open positions**: latest MT5 telemetry count.
 - **Broker connection**: FBS MT5 server, account identity, terminal handshake and heartbeat freshness.
 
-Do not treat the configured allocation as a deposit into the FBS account. The broker balance can be much larger or smaller; risk sizing uses the lesser of configured allocation and broker equity where the execution SQL does so.
+Risk sizing uses verified FBS-Demo USD equity directly. The former allocation field no longer caps execution; the same saved percentages apply to the full demo equity.
 
 ## Trading configuration
 
-The current interface exposes preferred mode, configured allocation and currency, risk per trade, daily loss lockout and maximum open positions, including automatic limit options where shown.
+The current interface exposes preferred mode, risk per trade, daily loss lockout and maximum open positions, including automatic limit options where shown.
 
 Saving a preferred mode does not, by itself, arm execution. The execution backend also checks the separate `auto_trading_enabled` flag and other safeguards. Never infer that a dashboard label of “Automatic” means an order will be sent.
 
@@ -39,7 +39,7 @@ The **One-time demo order** control is a deliberate, operator-initiated executio
 - Available only to a signed-in user with a fresh, connected FBS-Demo MT5 account in USD.
 - EURUSD market orders only.
 - The operator selects Buy/Sell and stop-loss / take-profit distances in pips.
-- The backend calculates volume from the saved allocation and per-trade risk, rounds down to broker volume step, and refuses the order if minimum lot risk or margin exceeds the configured budget.
+- The backend calculates volume from verified demo equity and per-trade risk, rounds down to broker volume step, and refuses the order if minimum lot risk or margin exceeds the configured budget.
 - A confirmation checkbox is required. The submit action creates one queued order; the EA must still claim it within its lease and pass all local MT5/broker checks.
 - Only one unresolved queued/claimed/submitted order is allowed at a time.
 - Recent order status is refreshed in the dashboard. Queued or claimed does not mean filled; reconcile filled trades against broker deals/positions.
@@ -89,6 +89,6 @@ Select and save Automatic (demo only) and USD in Trading configuration, then use
 
 The **Adaptive exit learning** section displays broker-confirmed outcomes for both fixed ATR exit variants, and forward comparison sample sizes. The bot uses bounded automatic selection between these two exits only; all dashboard allocations and risk settings remain user-controlled. The comparison is experimental and may not improve results.
 
-The **Adaptive BUY / SELL entry learning** section tracks baseline breakout versus pullback reclaim separately by direction, including intentional WAIT, blocked/no-fill, unresolved, closed outcomes and paired-day comparison sample. The rule preference may change automatically only with sufficient evidence; no manual backtest or change to existing allocation, risk or position settings is required.
+The **Adaptive BUY / SELL entry learning** section tracks baseline breakout versus the active reclaim / continuation challenger separately by direction, including intentional WAIT, blocked/no-fill, unresolved, closed outcomes and paired-day comparison sample. The rule preference may change automatically only with sufficient evidence; no manual backtest or change to existing allocation, risk or position settings is required.
 
 **Adaptive stop-loss learning** displays BUY/SELL stop variants, comparison sample, actual closed results, estimated stop exits, realised drawdown and blocked/no-fill counts. Learning sizes each new trade through the existing risk guards and never modifies the stop of an already open trade. The dashboard allocation, loss, risk and maximum-position settings remain user-controlled.

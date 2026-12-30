@@ -268,8 +268,8 @@ Deno.serve(async(req:Request)=>{
     const requestedStrategy=payload.strategy_key===undefined?null:String(payload.strategy_key);
     if(requestedStrategy!==null&&!allowedStrategies.includes(requestedStrategy))return json({error:"unsupported_strategy"},400);
     const [broker,settings,costRows,symbolRows]=await Promise.all([
-      rest("broker_connections?user_id=eq."+user.id+"&broker=eq.FBS&platform=eq.MT5&select=environment,broker_server,account_currency,terminal_connected&limit=1",service),
-      rest("bot_settings?user_id=eq."+user.id+"&select=starting_balance_amount,starting_balance_currency,risk_per_trade_pct,daily_loss_limit_pct&limit=1",service),
+      rest("broker_connections?user_id=eq."+user.id+"&broker=eq.FBS&platform=eq.MT5&select=environment,broker_server,account_currency,account_equity,terminal_connected&limit=1",service),
+      rest("bot_settings?user_id=eq."+user.id+"&select=risk_per_trade_pct,daily_loss_limit_pct&limit=1",service),
       rest("backtest_cost_profiles?user_id=eq."+user.id+"&symbol=eq."+symbol+"&select=*&limit=1",service),
       rest("market_symbol_snapshots?user_id=eq."+user.id+"&symbol=eq."+symbol+"&select=specifications&order=captured_at.desc&limit=1",service)
     ]);
@@ -281,14 +281,14 @@ Deno.serve(async(req:Request)=>{
     const brokerUtcOffsetSeconds=Number(symbolSpec.broker_utc_offset_seconds);
     if(symbolSpec.broker_utc_offset_seconds===null||symbolSpec.broker_utc_offset_seconds===undefined||!Number.isFinite(brokerUtcOffsetSeconds)||Math.abs(brokerUtcOffsetSeconds)>14*60*60)return json({error:"broker_timezone_offset_missing_refresh_mt5_ea"},409);
     const setting=settings[0]||{};
-    if(setting.starting_balance_currency!=="USD")return json({error:"backtest_allocation_must_be_usd"},409);
+    if(!(Number(broker[0].account_equity)>0))return json({error:"demo_equity_unavailable"},409);
     const cost={point_size:num(costRow.point_size,"point_size",Number.MIN_VALUE),tick_size:num(costRow.tick_size,"tick_size",Number.MIN_VALUE),
       tick_value_account_currency:num(costRow.tick_value_account_currency,"tick_value",Number.MIN_VALUE),
       volume_min:num(costRow.volume_min,"volume_min",Number.MIN_VALUE),volume_max:num(costRow.volume_max,"volume_max",Number.MIN_VALUE),
       volume_step:num(costRow.volume_step,"volume_step",Number.MIN_VALUE),commission_per_lot_round_turn:num(costRow.commission_per_lot_round_turn,"commission"),
       slippage_points_per_side:num(costRow.slippage_points_per_side,"slippage"),swap_long_per_lot_per_24h:signedNum(costRow.swap_long_per_lot_per_24h,"swap_long"),
       swap_short_per_lot_per_24h:signedNum(costRow.swap_short_per_lot_per_24h,"swap_short"),swap_multipliers:swapMultipliers,broker_utc_offset_seconds:brokerUtcOffsetSeconds};
-    const allocation=num(setting.starting_balance_amount??10,"allocation",Number.MIN_VALUE);
+    const allocation=num(broker[0].account_equity,"demo_equity",Number.MIN_VALUE);
     const risk={capital:allocation,risk_pct:num(setting.risk_per_trade_pct??1,"risk_pct",Number.MIN_VALUE),
       max_drawdown_pct:num(setting.daily_loss_limit_pct??4,"max_drawdown",Number.MIN_VALUE)};
     const candleRows:any[]=[];

@@ -42,8 +42,8 @@ test("experimental strategy uses closed contiguous candles, directional confirma
   const future=fixture();future[63].candle_open=new Date(now).toISOString();
   assert.equal(ctx.evaluateExperimental(future,point,now).side,null);
 });
-function mockedHandler({armed=true,reviewed=false,wrongServer=false,rpcFailure=false}={}){
-  let handler,queueCalls=0,claimCalls=0,reads=[];
+function mockedHandler({armed=true,reviewed=false,wrongServer=false,rpcFailure=false,capacityBlocked=false}={}){
+  let handler,queueCalls=0,claimCalls=0,reviewWrites=0,reads=[];
   const response=x=>new Response(JSON.stringify(x),{status:200});
   const FakeDate=class extends Date{static now(){return now;} constructor(...args){super(...(args.length?args:[now]));}};
   context({
@@ -58,17 +58,18 @@ function mockedHandler({armed=true,reviewed=false,wrongServer=false,rpcFailure=f
       if(table==="fxbot_stop_learning_evidence")return response([]);
       if(table==="fxbot_entry_learning_evidence")return response([]);
       if(table==="fxbot_learning_summary")return response([]);
-      if(table==="fxbot_experiment_reviews")return response(reviewed?[{outcome:"queued",reason:"trend_pullback_confirmed"}]:[]);
+      if(table==="fxbot_experiment_reviews"){if(opts.method==="POST"){reviewWrites++;return response({});}return response(reviewed||queueCalls>1?[{outcome:"queued",reason:"trend_pullback_confirmed"}]:[]);}
       if(table==="create_fxbot_experiment_order"){
         queueCalls++;const request=JSON.parse(opts.body);assert.equal(request.p_side,"buy");assert.equal(request.p_account_login,"12345");
         if(rpcFailure)return new Response("error",{status:500});
+        if(capacityBlocked&&queueCalls===1)return response({queued:false,reason:"max_open_positions_reached"});
         return response({queued:true,order_id:"experimental-order",side:"buy",volume:.01});
       }
       if(table==="claim_fxbot_demo_order"){claimCalls++;return response({order_id:"authoritative-command",side:"sell",volume:.02});}
       throw Error("Unexpected call "+url);
     }
   });
-  return {call:()=>handler(new Request("https://example.invalid/?account_login=12345&server=FBS-Demo&demo=true",{headers:{Authorization:"Bearer secret"}})),stats:()=>({queueCalls,claimCalls,reads})};
+  return {call:()=>handler(new Request("https://example.invalid/?account_login=12345&server=FBS-Demo&demo=true",{headers:{Authorization:"Bearer secret"}})),stats:()=>({queueCalls,claimCalls,reviewWrites,reads})};
 }
 test("armed demo poll queues and claims through existing RPC; command precedes producer diagnostics",async()=>{
   const mock=mockedHandler(),res=await mock.call(),raw=await res.text(),data=JSON.parse(raw);
@@ -118,4 +119,28 @@ test("feedback metrics are based only on reconciled closed experimental trades",
     {trade_status:"open",net_realized_pnl:50,adverse_entry_slippage_pips:null}
   ]);
   assert.equal(v.closed,2);assert.equal(v.wins,1);assert.equal(v.net,-1);assert.equal(v.drawdown,3);assert.equal(v.costs,-.5);assert.ok(Math.abs(v.slippage-.3)<1e-9);
+});
+
+test("a fresh qualifying candle retries when a position closes; successful candles cannot duplicate",async()=>{
+ const m=mockedHandler({capacityBlocked:true});
+ assert.equal((await (await m.call()).json()).production.reason,"max_open_positions_reached");
+ assert.equal(m.stats().reviewWrites,0);
+ assert.equal((await (await m.call()).json()).production.queued,true);
+ assert.equal((await (await m.call()).json()).production.reason,"candle_already_reviewed");
+ assert.equal(m.stats().queueCalls,2);
+});
+test("broker equity migration preserves the user settings and portfolio guards",()=>{
+ const sql=readFileSync(new URL("../supabase/migrations/202612300003_broker_equity_active_entries.sql",import.meta.url),"utf8");
+ assert.match(sql,/v_allocation:=v_broker.account_equity/);
+ assert.match(sql,/bc.account_equity,bc.account_equity/);
+ assert.doesNotMatch(sql,/starting_balance_amount|starting_balance_currency|update public.bot_settings/i);
+ assert.match(sql,/v_allocation\*v_settings.risk_per_trade_pct\/100/);
+ assert.match(sql,/v_allocation\*v_settings.daily_loss_limit_pct\/100/);
+ assert.match(sql,/v_margin_budget:=v_allocation-v_capacity.used_margin/);
+ assert.match(sql,/v_portfolio_budget-v_existing_risk/);
+ assert.match(sql,/p_features->>'entry_setup'='trend_continuation'/);
+ assert.match(sql,/entry_feedback_v2/);
+ assert.match(sql,/candle_already_reviewed/);
+ assert.match(sql,/broker_server='FBS-Demo'/);
+ assert.match(sql,/grant execute on function public.claim_fxbot_demo_order.*to service_role/);
 });

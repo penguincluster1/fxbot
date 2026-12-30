@@ -80,7 +80,7 @@ test("assigned reclaim can queue a real independent BUY or SELL candidate, with 
  for(const side of ["buy","sell"]){
    const x=await poll({side,arm:"reclaim",comparison:true});
    assert.equal(x.queue.p_side,side);const f=x.queue.p_features;
-   assert.equal(f.entry_policy,"entry_feedback_v1");assert.equal(f.entry_arm,"reclaim");assert.equal(f.entry_comparison,true);
+   assert.equal(f.entry_policy,"entry_feedback_v2");assert.equal(f.entry_arm,"reclaim");assert.equal(f.entry_comparison,true);
    assert.equal(f.learning_phase,"entry_control");assert.equal(f.learning_comparison,false);
    assert.equal(x.queue.p_stop_points,Math.ceil(1.25*f.atr_points));assert.equal(x.queue.p_target_points,Math.ceil(1.9*f.atr_points));
    assert.equal(x.exitReads,0);
@@ -101,4 +101,22 @@ test("entry evidence uses genuine broker-linked outcomes and settled paired days
  assert.match(sql,/having count\(\*\) filter\(where net_r is null\)=0/);assert.match(sql,/group by user_id,side/);
  assert.match(sql,/stddev_samp\(reclaim_mean-baseline_mean\)/);
  assert.match(sql,/from public,anon,authenticated/);assert.doesNotMatch(sql,/insert into|update public|delete from/i);
+});
+
+test("continuation-only setups work in both directions without a new pullback",()=>{
+  for(const reverse of [false,true]){
+    const b=bars(false,false);
+    for(const x of b.slice(-4,-1)){x.open=x.close-.000005;x.low=x.close-.000006;x.high=x.close+.000008;}
+    const last=b.at(-1),prev=b.at(-2);
+    last.open=prev.close+.000002;last.close=prev.high+.00004;last.high=last.close+.000004;last.low=last.open-.000004;
+    if(reverse)for(const x of b){const h=x.high,l=x.low;x.open=2.2-x.open;x.close=2.2-x.close;x.high=2.2-l;x.low=2.2-h;}
+    const r=c.evaluateExperimental(b,point,now);
+    assert.equal(r.features.entry_baseline_signal,false,JSON.stringify(r));
+    assert.equal(r.features.entry_continuation_signal,true,JSON.stringify(r));
+    assert.equal(r.features.entry_side,reverse?"sell":"buy");
+    assert.equal(r.features.entry_pullback_reclaim_signal,false);
+    const chosen=Array.from({length:500},(_,i)=>c.entryLearningArm([],r.features.entry_side,b.at(-1).candle_open,"test"+i,true));
+    assert.ok(chosen.filter(x=>!x.entry_comparison).every(x=>x.entry_arm==="reclaim"));
+    assert.ok(chosen.some(x=>x.entry_comparison&&x.entry_arm==="breakout"));
+  }
 });

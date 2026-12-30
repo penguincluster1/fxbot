@@ -14,7 +14,7 @@ The table names below are taken from current application/function/migration refe
 
 | Table | Responsibility |
 |---|---|
-| `bot_settings` | Per-user operating mode, environment, allocation, risk limits, max positions and execution arming/live flags. |
+| `bot_settings` | Per-user operating mode, environment, legacy allocation fields, risk limits, max positions and execution arming/live flags. |
 | `broker_connections` | FBS MT5 account identity, server/environment/currency, terminal status, heartbeat and broker account metrics. |
 | `equity_snapshots` | Time series of broker equity used for daily loss baseline and monitoring. |
 | `market_symbol_snapshots` | Latest bid/ask, spread, symbol contract specifications, margin/trade mode and swap metadata. |

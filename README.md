@@ -20,7 +20,7 @@ This repository is not the originally proposed Next.js application. The current 
 
 - The supported broker execution environment is FBS MT5 demo on server `FBS-Demo`.
 - Live trading is forbidden by the current execution path and must remain disabled.
-- The configured allocation is a risk/margin cap, separate from the broker's actual balance/equity.
+- Risk capital is verified FBS-Demo account equity; no separate configured allocation cap.
 - Risk sizing must respect broker minimum volume, volume step, stop-loss distance, daily loss, maximum positions and margin limits.
 - If the minimum lot exceeds the risk budget, skip the candidate; never increase risk to force a trade.
 - No martingale, grid, averaging down or loss-recovery sizing.
