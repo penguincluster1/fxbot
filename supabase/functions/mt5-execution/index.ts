@@ -136,19 +136,30 @@ export function evaluateExperimental(bars:any[],point:number,now:number) {
   const body=Math.abs(close-open)/point,range=(Number(last.high)-Number(last.low))/point;
   Object.assign(features,{ema_fast:fast,ema_slow:slow,slow_slope_points:(slow-prevSlow)/point,atr_points:atr,body_points:body,close});
   if(!Number.isFinite(atr)||atr<8||atr>90)return result("volatility_outside_experiment_band");
-  if(range<=0||body/range<0.45||body>atr*1.8)return result("entry_confirmation_missing");
-  // Price must break the preceding candle in the direction of a separated,
-  // sloping trend. A recent pullback within 3 bars avoids pure crossover signals.
+  if(range<=0||body>atr*1.8)return result("entry_confirmation_missing");
+  // Both arms retain the same direction, ATR band, pullback and initial stop.
+  // Baseline requires a prior-bar high/low break. The challenger permits a
+  // stronger-body reclaim before that break, with greater EMA separation.
   const prior=recent.slice(-4,-1),pullbackBuy=prior.some(b=>Number(b.low)<=fast),pullbackSell=prior.some(b=>Number(b.high)>=fast);
-  const buy=fast>slow&&slow>prevSlow&&fast-slow>0.15*atr*point&&pullbackBuy&&close>previousHigh&&close>open&&close>fast;
-  const sell=fast<slow&&slow<prevSlow&&slow-fast>0.15*atr*point&&pullbackSell&&close<previousLow&&close<open&&close<fast;
-  if(!buy&&!sell)return result("trend_pullback_confirmation_missing");
+  const trendBuy=fast>slow&&slow>prevSlow&&pullbackBuy&&close>open&&close>fast;
+  const trendSell=fast<slow&&slow<prevSlow&&pullbackSell&&close<open&&close<fast;
+  const prevClose=Number(previous.close),bodyRatio=body/range;
+  const baselineBuy=trendBuy&&fast-slow>0.15*atr*point&&bodyRatio>=0.45&&close>previousHigh;
+  const baselineSell=trendSell&&slow-fast>0.15*atr*point&&bodyRatio>=0.45&&close<previousLow;
+  const reclaimBuy=trendBuy&&fast-slow>0.20*atr*point&&bodyRatio>=0.55&&close>prevClose;
+  const reclaimSell=trendSell&&slow-fast>0.20*atr*point&&bodyRatio>=0.55&&close<prevClose;
+  const side=baselineBuy||reclaimBuy?"buy":baselineSell||reclaimSell?"sell":null;
+  const baseline=side==="buy"?baselineBuy:side==="sell"?baselineSell:false;
+  const reclaim=side==="buy"?reclaimBuy:side==="sell"?reclaimSell:false;
+  Object.assign(features,{entry_body_ratio:bodyRatio,entry_opportunity:side!==null,entry_side:side,
+    entry_baseline_signal:baseline,entry_reclaim_signal:reclaim});
+  if(!baseline)return result(bodyRatio<0.45?"entry_confirmation_missing":"trend_pullback_confirmation_missing");
   const stopPoints=Math.ceil(1.25*atr),targetPoints=Math.ceil(1.9*atr);
-  return result("trend_pullback_confirmed",buy?"buy":"sell",stopPoints,targetPoints);
+  return result("trend_pullback_confirmed",side,stopPoints,targetPoints);
 }
 
 // Two predeclared ATR exit variants. Forward demo outcomes from closed
-// broker-confirmed trades are the feedback; risk/entry rules never adapt.
+// broker-confirmed trades are the feedback; risk and stops never adapt.
 const LEARNING_POLICY="exit_feedback_v1";
 function learningArm(rows:any[],side:string,candle:string,userId:string){
   const bucket=((k:string)=>{let h=2166136261;for(let i=0;i<k.length;i++)h=Math.imul(h^k.charCodeAt(i),16777619);return (h>>>0)%100;})(userId+"|"+candle+"|"+LEARNING_POLICY);
@@ -169,6 +180,29 @@ function learningArm(rows:any[],side:string,candle:string,userId:string){
   const comparison=bucket<60;
   const arm=comparison?(bucket<30?"baseline":"short_target"):(supported?.preferred??"baseline");
   return {learning_policy:LEARNING_POLICY,learning_arm:arm,learning_comparison:comparison,learning_phase:supported?"evidence_weighted":"collecting_evidence",learning_scope:supported?.scope??"all",learning_evidence:supported??null,learning_target_atr:arm==="short_target"?1.6:1.9};
+}
+
+// Independent BUY/SELL entry policy: fixed 40% comparison (20% per
+// arm), 60% baseline/evidence-supported entry with ordinary exit learning.
+// No pooling BUY and SELL; no promotion from a small or negative sample.
+const ENTRY_POLICY="entry_feedback_v1";
+function entryLearningArm(rows:any[],side:string,candle:string,userId:string){
+  const key=userId+"|"+candle+"|"+side+"|"+ENTRY_POLICY;
+  let h=2166136261;for(let i=0;i<key.length;i++)h=Math.imul(h^key.charCodeAt(i),16777619);
+  const bucket=(h>>>0)%100,comparison=bucket<40;
+  const e=rows.find(x=>x.side===side);
+  let supported:any=null;
+  const nA=Number(e?.baseline_closed),nB=Number(e?.reclaim_closed),days=Number(e?.paired_days);
+  const delta=Number(e?.mean_delta_r),sd=Number(e?.sd_delta_r),avgA=Number(e?.baseline_mean_r),avgB=Number(e?.reclaim_mean_r);
+  if(e&&[nA,nB,days,delta,sd,avgA,avgB].every(Number.isFinite)&&
+     nA>=20&&nB>=20&&days>=5&&e.sd_delta_r!=null&&e.mean_delta_r!=null&&e.baseline_mean_r!=null&&e.reclaim_mean_r!=null&&sd>=0){
+    const uncertainty=1.96*sd/Math.sqrt(days);
+    if(Math.abs(delta)>=0.05&&Math.abs(delta)>uncertainty&&(delta>0?avgB:avgA)>0)
+      supported={preferred:delta>0?"reclaim":"breakout",baseline_closed:nA,reclaim_closed:nB,paired_days:days,delta_r:delta,uncertainty_r:uncertainty};
+  }
+  const arm=comparison?(bucket<20?"breakout":"reclaim"):(supported?.preferred??"breakout");
+  return {entry_policy:ENTRY_POLICY,entry_arm:arm,entry_comparison:comparison,
+    entry_phase:supported?"evidence_weighted":"collecting_evidence",entry_evidence:supported};
 }
 
 async function recordExperimentalReview(userId:string,candle:string,decision:any,result:any){
@@ -196,13 +230,38 @@ async function produceExperimentalOrder(userId:string,login:string) {
   const existing=await rows("fxbot_experiment_reviews?user_id=eq."+userId+"&candle_open=eq."+encodeURIComponent(candle)+"&select=outcome,reason&limit=1");
   if(existing.length)return {queued:false,reason:"candle_already_reviewed",mode:"experimental"};
   const decision=evaluateExperimental(bars,Number(quote.point_size),now);
+  // Assign BEFORE selecting a signal. A genuine opportunity that the assigned
+  // gate declines is recorded as WAIT, not quietly dropped from the comparison.
+  if(decision.features.entry_opportunity===true){
+    try{
+      const stats=await rows("fxbot_entry_learning_evidence?user_id=eq."+userId+"&select=side,baseline_closed,reclaim_closed,paired_days,mean_delta_r,sd_delta_r,baseline_mean_r,reclaim_mean_r");
+      const learning=entryLearningArm(stats,String(decision.features.entry_side),candle,userId);
+      Object.assign(decision.features,learning);
+      const selected=learning.entry_arm==="reclaim"?decision.features.entry_reclaim_signal:decision.features.entry_baseline_signal;
+      if(selected===true){
+        decision.side=String(decision.features.entry_side);
+        decision.reason=learning.entry_arm==="reclaim"?"trend_reclaim_confirmed":"trend_pullback_confirmed";
+        decision.stopPoints=Math.ceil(1.25*Number(decision.features.atr_points));
+        decision.targetPoints=Math.ceil(1.9*Number(decision.features.atr_points));
+      }else{
+        decision.side=null;decision.stopPoints=null;decision.targetPoints=null;decision.reason="entry_variant_wait";
+      }
+    }catch(error){
+      console.error("experiment_entry_learning_unavailable");
+      Object.assign(decision.features,{entry_arm:"breakout",entry_phase:"feedback_unavailable"});
+    }
+  }
   if(!decision.side){
     await recordExperimentalReview(userId,candle,decision,decision);
     return {queued:false,reason:decision.reason,mode:"experimental"};
   }
   // If feedback is unavailable, keep the established baseline; do not
   // invent learned results or disable the existing execution path.
-  try{
+  if(decision.features.entry_comparison===true){
+    // Isolate entry effects: both comparison arms use identical baseline exit.
+    Object.assign(decision.features,{learning_policy:LEARNING_POLICY,learning_arm:"baseline",
+      learning_comparison:false,learning_phase:"entry_control",learning_target_atr:1.9});
+  }else try{
     const stats=await rows("fxbot_learning_summary?user_id=eq."+userId+"&select=scope,arm,comparison_n,comparison_mean_r,comparison_sd_r");
     const learning=learningArm(stats,decision.side,candle,userId);
     Object.assign(decision.features,learning);

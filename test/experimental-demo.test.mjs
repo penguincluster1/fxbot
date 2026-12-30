@@ -55,6 +55,7 @@ function mockedHandler({armed=true,reviewed=false,wrongServer=false,rpcFailure=f
       if(table==="broker_connections")return response([{environment:"demo",broker_server:wrongServer?"Live":"FBS-Demo",account_login:"12345",account_currency:"USD",account_equity:20000,terminal_connected:true,connection_status:"connected",last_heartbeat_at:new Date(now).toISOString()}]);
       if(table==="market_candles")return response(fixture().reverse());
       if(table==="market_symbol_snapshots")return response([{point_size:point,captured_at:new Date(now).toISOString(),quote_time:new Date(now).toISOString()}]);
+      if(table==="fxbot_entry_learning_evidence")return response([]);
       if(table==="fxbot_learning_summary")return response([]);
       if(table==="fxbot_experiment_reviews")return response(reviewed?[{outcome:"queued",reason:"trend_pullback_confirmed"}]:[]);
       if(table==="create_fxbot_experiment_order"){

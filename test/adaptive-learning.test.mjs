@@ -50,7 +50,7 @@ test("feedback views derive only from actual reconciled closed outcomes and fixe
  assert.match(sql,/comparison_eligible and estimated_entry_risk_usd>0/);
  assert.equal((sql.match(/security_invoker=true/g)||[]).length,2);
  assert.match(sql,/from public,anon,authenticated/);
- assert.match(source,/decision.targetPoints=Math.ceil/);assert.doesNotMatch(source,/decision.stopPoints\s*=/);
+ assert.match(source,/decision.targetPoints=Math.ceil/);assert.match(source,/decision.stopPoints=Math.ceil\(1.25\*Number\(decision.features.atr_points\)\)/);
 });
 test("latest genuine EURUSD bars precede repair and historical backfill",()=>{
  const ea=read("mt5/FXBotBridge.mq5");
