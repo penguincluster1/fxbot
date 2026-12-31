@@ -1,5 +1,5 @@
 #property strict
-#property version   "0.130"
+#property version   "0.131"
 #property description "FXBot FBS-Demo bridge. Executes only server-issued, risk-checked demo commands; live trading is forbidden."
 #include <Trade/Trade.mqh>
 
@@ -65,8 +65,52 @@ int OnInit()
    return INIT_SUCCEEDED;
 }
 void OnDeinit(const int reason){ EventKillTimer(); }
+// Only tighten the stop on an existing FXBot experiment ticket.
+void ProtectDemoProfits()
+{
+   if(!IsExpectedDemo() || AccountInfoString(ACCOUNT_CURRENCY)!="USD" ||
+      AccountInfoInteger(ACCOUNT_MARGIN_MODE)!=ACCOUNT_MARGIN_MODE_RETAIL_HEDGING ||
+      !TerminalInfoInteger(TERMINAL_CONNECTED) || !TerminalInfoInteger(TERMINAL_TRADE_ALLOWED) ||
+      !MQLInfoInteger(MQL_TRADE_ALLOWED) || !AccountInfoInteger(ACCOUNT_TRADE_ALLOWED) ||
+      !AccountInfoInteger(ACCOUNT_TRADE_EXPERT)) return;
+   string symbol="EURUSD";
+   double point=SymbolInfoDouble(symbol,SYMBOL_POINT);
+   double step=SymbolInfoDouble(symbol,SYMBOL_TRADE_TICK_SIZE);
+   if(point<=0 || step<=0) return;
+   int digits=(int)SymbolInfoInteger(symbol,SYMBOL_DIGITS);
+   double buffer=point*(2+MathMax(SymbolInfoInteger(symbol,SYMBOL_TRADE_STOPS_LEVEL),
+                                 SymbolInfoInteger(symbol,SYMBOL_TRADE_FREEZE_LEVEL)));
+   for(int i=PositionsTotal()-1;i>=0;i--)
+   {
+      ulong ticket=PositionGetTicket(i);
+      if(ticket==0 || PositionGetString(POSITION_SYMBOL)!=symbol ||
+         PositionGetInteger(POSITION_MAGIC)!=661218 ||
+         StringFind(PositionGetString(POSITION_COMMENT),"FXBexp-v1-")!=0) continue;
+      MqlTick tick;
+      if(!SymbolInfoTick(symbol,tick) || tick.bid<=0 || tick.ask<tick.bid ||
+         MathAbs((double)(TimeTradeServer()-tick.time))>10) continue;
+      double entry=PositionGetDouble(POSITION_PRICE_OPEN),sl=PositionGetDouble(POSITION_SL);
+      double tp=PositionGetDouble(POSITION_TP);
+      bool buy=PositionGetInteger(POSITION_TYPE)==POSITION_TYPE_BUY;
+      double sign=buy?1.0:-1.0,mark=buy?tick.bid:tick.ask;
+      double goal=sign*(tp-entry),gain=sign*(mark-entry);
+      if(entry<=0 || sl<=0 || tp<=0 || goal<=0 || gain<0.60*goal ||
+         sign*(tp-mark)<=buffer || sign*(mark-sl)<=buffer) continue;
+      double lock=MathMax(0.25*gain,gain-0.35*goal);
+      double raw=entry+sign*lock;
+      double next=NormalizeDouble((buy?MathFloor(raw/step):MathCeil(raw/step))*step,digits);
+      if(sign*(next-entry)<=0 || sign*(next-sl)<step || sign*(mark-next)<=buffer) continue;
+      if(!IsExpectedDemo() || !PositionSelectByTicket(ticket) ||
+         PositionGetDouble(POSITION_SL)!=sl || PositionGetDouble(POSITION_TP)!=tp) continue;
+      bool ok=g_trade.PositionModify(ticket,next,tp);
+      PrintFormat("FXBot profit protection ticket=%I64u SL=%f success=%d retcode=%u",
+         ticket,next,(int)(ok && g_trade.ResultRetcode()==TRADE_RETCODE_DONE),g_trade.ResultRetcode());
+   }
+}
+
 void OnTimer()
 {
+   ProtectDemoProfits();
    SendHeartbeat();
    static datetime last_market=0;
    static datetime last_candle=0;

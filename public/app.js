@@ -288,9 +288,14 @@ async function loadExperiment(userId){
       [x.features?.session?String(x.features.session):null,x.features?.regime?experimentReason(x.features.regime)+" · M15 "+(x.features.m15??"N/A")+" · H1 "+(x.features.h1??"N/A"):null,x.features?.entry_arm?"Entry "+String(x.features.entry_side||"").toUpperCase()+" "+experimentReason(x.features.entry_arm):null,x.features?.entry_phase?experimentReason(x.features.entry_phase):null,x.features?.entry_setup?experimentReason(x.features.entry_setup):null,x.features?.learning_arm?"Exit "+experimentReason(x.features.learning_arm):null,x.features?.stop_arm?"Stop "+experimentReason(x.features.stop_arm)+" ("+x.features.stop_atr+"× ATR)":null,x.features?.learning_phase?experimentReason(x.features.learning_phase):null,Number.isFinite(Number(x.features?.atr_points))?"ATR "+Number(x.features.atr_points).toFixed(1)+" pts":null,x.features?.minimum_lot_risk_usd!=null?"Minimum risk "+money(x.features.minimum_lot_risk_usd,"USD")+" / budget "+money(x.features.risk_budget_usd,"USD"):null].filter(Boolean).join(" · ")||"N/A"
     ]),4,"No completed-candle assessments yet.");
   }
-  const recentLosses=(performance.data||[]).filter(x=>x.trade_status==="closed"&&x.closed_at).sort((a,b)=>Date.parse(b.closed_at)-Date.parse(a.closed_at)).slice(0,3);
-  const until=recentLosses.length===3&&recentLosses.every(x=>Number(x.net_realized_pnl)<0)?Date.parse(recentLosses[0].closed_at)+1800000:0;
-  $("shadow-cooldown").textContent=performance.error?"Cooldown status unavailable":until>Date.now()?"Loss cooldown until "+new Date(until).toLocaleString():"No loss cooldown active";
+  const [cooldown,pauses]=await Promise.all([
+    supabase.from("fxbot_cooldowns").select("losses,resume_at").eq("user_id",userId).maybeSingle(),
+    supabase.from("fxbot_setup_pauses").select("side,setup,resume_at").eq("user_id",userId)
+  ]);
+  const until=Date.parse(cooldown.data?.resume_at||"");
+  const active=(pauses.data||[]).filter(x=>Date.parse(x.resume_at)>Date.now());
+  $("shadow-cooldown").textContent=(cooldown.error?"Cooldown unavailable":until>Date.now()?"Loss cooldown until "+new Date(until).toLocaleString():"No loss cooldown active")+
+    (pauses.error?" · Setup status unavailable":active.map(x=>" · "+x.side.toUpperCase()+" "+experimentReason(x.setup)+" paused until "+new Date(x.resume_at).toLocaleString()).join(""));
   const motion=await motionRequest;
   const selective=(motion?.[1]?.data||[]).filter(x=>x.selective).map(x=>experimentReason(x.session_name)+" "+x.side.toUpperCase());
   $("session-feedback").textContent=!motion||motion[1].error?"Session feedback unavailable.":selective.length?"Stricter filters active for "+selective.join(", "):"Standard session filters active. Additional filters require 20 trades across at least five completed UTC days per direction and session.";
@@ -300,7 +305,7 @@ async function loadExperiment(userId){
 
   const shadow=await supabase.from("fxbot_shadow_summary").select("side,variant,cases,days,avg_pips,gain,supported").eq("user_id",userId).order("side").order("variant");
   const labels={baseline:"Original direction",skip:"Skip",delay:"Wait one bar",confirm:"Wait for confirmation",opposite:"Opposite direction",wide:"Wider stop",short:"Closer target",protect:"Protect gains"};
-  renderExperimentRows($("shadow-rows"),(shadow.data||[]).map(x=>[x.side.toUpperCase(),labels[x.variant]||x.variant,x.cases,x.days,x.avg_pips,x.gain,x.variant==="baseline"?"Reference":x.supported?"Review candidate":"Collecting evidence"]),7,shadow.error?"Shadow comparison unavailable.":"Waiting for complete price history.");
+  renderExperimentRows($("shadow-rows"),(shadow.data||[]).map(x=>[x.side.toUpperCase(),labels[x.variant]||x.variant,x.cases,x.days,x.avg_pips,x.gain,x.variant==="baseline"?"Reference":x.supported?(x.variant==="confirm"?"Stricter entries active":"Review candidate"):"Collecting evidence"]),7,shadow.error?"Shadow comparison unavailable.":"Waiting for complete price history.");
 
 }
 async function setExperimentArmed(value){

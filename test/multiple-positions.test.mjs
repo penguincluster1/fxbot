@@ -81,7 +81,7 @@ test("migration guards queue and claim with saved cap, fresh post-fill exposure 
 });
 test("EA v0.120 uses actual MT5 hedging, count, stops and margin; legacy command stays one",()=>{
   const ea=read("mt5/FXBotBridge.mq5");
-  assert.match(ea,/#property version\s+"0.130"/);
+  assert.match(ea,/#property version\s+"0.131"/);
   assert.match(ea,/ACCOUNT_MARGIN_MODE_RETAIL_HEDGING/);
   assert.match(ea,/PositionGetInteger\(POSITION_MAGIC\)!=661218/);
   assert.match(ea,/ReadFxExposure\(existing_count/);
@@ -91,4 +91,11 @@ test("EA v0.120 uses actual MT5 hedging, count, stops and margin; legacy command
   assert.match(ea,/used_margin\+required_margin>allocation/);
   assert.match(ea,/PositionsTotal\(\)!=existing_count \|\| OrdersTotal\(\)!=0/);
   assert.match(ea,/IsExpectedDemo\(\)/);
+});
+
+test("demo protection only tightens matching experiment stops and preserves the target",()=>{
+ const src=readFileSync(new URL("../mt5/FXBotBridge.mq5",import.meta.url),"utf8");
+ const body=src.slice(src.indexOf("void ProtectDemoProfits"),src.indexOf("void OnTimer"));
+ for(const key of ["IsExpectedDemo()","ACCOUNT_MARGIN_MODE_RETAIL_HEDGING","FXBexp-v1-","POSITION_MAGIC)!=661218","sign*(next-sl)<step","PositionModify(ticket,next,tp)","SYMBOL_TRADE_FREEZE_LEVEL"])assert.ok(body.includes(key));
+ assert.doesNotMatch(body,/PositionClose|g_trade.Buy|g_trade.Sell/);
 });
