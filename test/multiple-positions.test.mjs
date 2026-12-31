@@ -15,18 +15,19 @@ const exposure={execution_protocol:2,hedging_supported:true,exposure_valid:true,
   exposure_count:2,pending_orders:0,open_stop_risk_usd:1.12,open_fxbot_volume:.02,
   account_margin_used:23,exposure_observed_at:instant/1000};
 async function submit(body){
-  let handler,row;
+  let handler,row,events;
   const FixedDate=class extends Date{static now(){return instant;} constructor(...a){super(...(a.length?a:[instant]));}};
   vm.runInContext(tele,vm.createContext({console,TextEncoder,Request,Response,crypto:webcrypto,Date:FixedDate,
     Deno:{serve:f=>{handler=f},env:{get:k=>({FXBOT_INGEST_TOKEN:"test",FXBOT_USER_ID:"mock",SUPABASE_URL:"https://example.invalid",SUPABASE_SERVICE_ROLE_KEY:"mock"}[k]||"")}},
     fetch:async (url,opts={})=>{
+      if(url.includes("/fxbot_stop_events?")){events=JSON.parse(opts.body);return new Response(null,{status:201});}
       if(url.includes("/broker_connections?")){row=JSON.parse(opts.body);return new Response(null,{status:204});}
       if(url.includes("/equity_snapshots?"))return new Response(JSON.stringify([{id:"existing"}]),{status:200});
       throw Error("Unexpected fetch: "+url);
     }
   }));
   const response=await handler(new Request("https://example.invalid",{method:"POST",headers:{Authorization:"Bearer test"},body:JSON.stringify(body)}));
-  return {status:response.status,row};
+  return {status:response.status,row,events};
 }
 test("v2 MT5 heartbeat persists actual hedging capability, aggregate stop risk and margin",async()=>{
   const {status,row}=await submit({...base,...exposure});
@@ -81,7 +82,7 @@ test("migration guards queue and claim with saved cap, fresh post-fill exposure 
 });
 test("EA v0.120 uses actual MT5 hedging, count, stops and margin; legacy command stays one",()=>{
   const ea=read("mt5/FXBotBridge.mq5");
-  assert.match(ea,/#property version\s+"0.131"/);
+  assert.match(ea,/#property version\s+"0.132"/);
   assert.match(ea,/ACCOUNT_MARGIN_MODE_RETAIL_HEDGING/);
   assert.match(ea,/PositionGetInteger\(POSITION_MAGIC\)!=661218/);
   assert.match(ea,/ReadFxExposure\(existing_count/);
@@ -95,7 +96,15 @@ test("EA v0.120 uses actual MT5 hedging, count, stops and margin; legacy command
 
 test("demo protection only tightens matching experiment stops and preserves the target",()=>{
  const src=readFileSync(new URL("../mt5/FXBotBridge.mq5",import.meta.url),"utf8");
- const body=src.slice(src.indexOf("void ProtectDemoProfits"),src.indexOf("void OnTimer"));
+ const body=src.slice(src.indexOf("bool ProtectionReady"),src.indexOf("void OnTimer"));
  for(const key of ["IsExpectedDemo()","ACCOUNT_MARGIN_MODE_RETAIL_HEDGING","FXBexp-v1-","POSITION_MAGIC)!=661218","sign*(next-sl)<step","PositionModify(ticket,next,tp)","SYMBOL_TRADE_FREEZE_LEVEL"])assert.ok(body.includes(key));
  assert.doesNotMatch(body,/PositionClose|g_trade.Buy|g_trade.Sell/);
+});
+test("version and ticket readback distinguish confirmation, failure and missing evidence",async()=>{
+ const e={ticket:"1234567890123456789",at:instant/1000,side:"buy",previous_sl:1.01,requested_sl:1.03,observed_sl:1.03,entry_price:1.02,mark_price:1.04,take_profit:1.05,ok:true,retcode:10009,terminal_error:0};
+ const x=await submit({...base,...exposure,ea_version:"0.132",protection_ready:true,stop_events:[e,{...e,ticket:"2",observed_sl:0},{...e,ticket:"3",ok:false},{...e,requested_sl:1}]});
+ assert.equal(x.row.ea_version,"0.132");assert.equal(x.row.protection_ready,true);
+ assert.deepEqual(x.events.map(t=>t.result),["verified","unconfirmed","failed"]);
+ assert.equal(x.events[0].ticket,e.ticket);
+ assert.equal((await submit({...base,...exposure})).row.ea_version,null);
 });

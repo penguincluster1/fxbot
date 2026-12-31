@@ -58,5 +58,5 @@ test("latest genuine EURUSD bars precede repair and historical backfill",()=>{
  assert.ok(f.indexOf("SendEurusdHistory(1,24")<f.indexOf("SendEurusdHistory(g_recent_repair_shift,24"));
  assert.ok(f.indexOf("SendEurusdHistory(g_recent_repair_shift,24")<f.indexOf("iBarShift("));
  assert.match(ea,/utc_open\+300>TimeGMT\(\)/);assert.match(ea,/g_recent_repair_shift>97/);
- assert.match(ea,/#property version\s+"0.131"/);
+ assert.match(ea,/#property version\s+"0.132"/);
 });

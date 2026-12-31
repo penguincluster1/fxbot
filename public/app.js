@@ -450,10 +450,14 @@ async function queueDemoDiagnosticOrder(event) {
 
 async function loadBrokerTelemetry(userId) {
   const { data, error } = await supabase.from("broker_connections")
-    .select("account_login,environment,broker_server,broker_company,account_currency,account_balance,account_equity,open_positions,connection_status,terminal_connected,last_heartbeat_at")
+    .select("ea_version,protection_ready,account_login,environment,broker_server,broker_company,account_currency,account_balance,account_equity,open_positions,connection_status,terminal_connected,last_heartbeat_at")
     .eq("user_id", userId).eq("broker", "FBS").eq("platform", "MT5")
     .order("updated_at", { ascending: false }).limit(1).maybeSingle();
 
+  if(error||!data){
+    $("ea-version").textContent="N/A"; $("ea-ready").textContent="Unavailable";
+    $("ea-events").replaceChildren();
+  }
   if (error) {
     verifiedDemoEquity = null; updateDemoEquityDisplay();
     $("broker-status").textContent = "Telemetry unavailable";
@@ -495,6 +499,11 @@ async function loadBrokerTelemetry(userId) {
   $("broker-handshake").textContent = connected ? "MT5 online" : "MT5 offline or stale";
   $("broker-account").textContent = data.account_login ? "••••" + String(data.account_login).slice(-4) : "N/A";
   $("broker-last-seen").textContent = lastSeen ? lastSeen.toLocaleString() : "Not received";
+  $("ea-version").textContent=data.ea_version||"Not reported";
+  $("ea-ready").textContent=!connected?"Offline":data.protection_ready==null?"Not reported":data.protection_ready?"Ready":"Disabled";
+  const events=await supabase.from("fxbot_stop_events").select("attempted_at,ticket,side,previous_sl,requested_sl,observed_sl,result,retcode,terminal_error").eq("user_id",userId).eq("account_login",data.account_login).order("attempted_at",{ascending:false}).limit(20);
+  renderExperimentRows($("ea-events"),(events.data||[]).map(e=>[new Date(e.attempted_at).toISOString().slice(0,19).replace("T"," "),e.ticket,e.side.toUpperCase(),e.previous_sl,e.requested_sl,e.observed_sl??"N/A",e.result,e.retcode+" / "+e.terminal_error]),8,events.error?"Stop reports unavailable.":"No stop changes reported yet.");
+
 }
 
 

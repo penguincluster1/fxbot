@@ -1,5 +1,5 @@
 #property strict
-#property version   "0.131"
+#property version   "0.132"
 #property description "FXBot FBS-Demo bridge. Executes only server-issued, risk-checked demo commands; live trading is forbidden."
 #include <Trade/Trade.mqh>
 
@@ -65,14 +65,35 @@ int OnInit()
    return INIT_SUCCEEDED;
 }
 void OnDeinit(const int reason){ EventKillTimer(); }
+#define FXBOT_VERSION "0.132"
+string stop_events[24];
+datetime event_times[24];
+long event_logins[24];
+int event_index=0;
+
+bool ProtectionReady()
+{
+   return IsExpectedDemo() && AccountInfoString(ACCOUNT_CURRENCY)=="USD" &&
+      AccountInfoInteger(ACCOUNT_MARGIN_MODE)==ACCOUNT_MARGIN_MODE_RETAIL_HEDGING &&
+      TerminalInfoInteger(TERMINAL_CONNECTED) && TerminalInfoInteger(TERMINAL_TRADE_ALLOWED) &&
+      MQLInfoInteger(MQL_TRADE_ALLOWED) && AccountInfoInteger(ACCOUNT_TRADE_ALLOWED) &&
+      AccountInfoInteger(ACCOUNT_TRADE_EXPERT);
+}
+string StopEvents(long login)
+{
+   string rows="";
+   for(int i=0;i<24;i++)
+   {
+      if(event_logins[i]!=login || event_times[i]==0 || TimeGMT()-event_times[i]>120) continue;
+      if(rows!="") rows+=",";
+      rows+=stop_events[i];
+   }
+   return "["+rows+"]";
+}
 // Only tighten the stop on an existing FXBot experiment ticket.
 void ProtectDemoProfits()
 {
-   if(!IsExpectedDemo() || AccountInfoString(ACCOUNT_CURRENCY)!="USD" ||
-      AccountInfoInteger(ACCOUNT_MARGIN_MODE)!=ACCOUNT_MARGIN_MODE_RETAIL_HEDGING ||
-      !TerminalInfoInteger(TERMINAL_CONNECTED) || !TerminalInfoInteger(TERMINAL_TRADE_ALLOWED) ||
-      !MQLInfoInteger(MQL_TRADE_ALLOWED) || !AccountInfoInteger(ACCOUNT_TRADE_ALLOWED) ||
-      !AccountInfoInteger(ACCOUNT_TRADE_EXPERT)) return;
+   if(!ProtectionReady()) return;
    string symbol="EURUSD";
    double point=SymbolInfoDouble(symbol,SYMBOL_POINT);
    double step=SymbolInfoDouble(symbol,SYMBOL_TRADE_TICK_SIZE);
@@ -102,7 +123,19 @@ void ProtectDemoProfits()
       if(sign*(next-entry)<=0 || sign*(next-sl)<step || sign*(mark-next)<=buffer) continue;
       if(!IsExpectedDemo() || !PositionSelectByTicket(ticket) ||
          PositionGetDouble(POSITION_SL)!=sl || PositionGetDouble(POSITION_TP)!=tp) continue;
+      ResetLastError();
       bool ok=g_trade.PositionModify(ticket,next,tp);
+      int last_error=GetLastError();
+      uint code=g_trade.ResultRetcode();
+      double observed=0;
+      if(PositionSelectByTicket(ticket)) observed=PositionGetDouble(POSITION_SL);
+      int slot=event_index;
+      event_index=(event_index+1)%24;
+      event_times[slot]=TimeGMT();
+      event_logins[slot]=AccountInfoInteger(ACCOUNT_LOGIN);
+      stop_events[slot]=StringFormat("{\"ticket\":\"%I64u\",\"at\":%I64d,\"side\":\"%s\",\"previous_sl\":%.8f,\"requested_sl\":%.8f,\"observed_sl\":%.8f,\"entry_price\":%.8f,\"mark_price\":%.8f,\"take_profit\":%.8f,\"retcode\":%u,\"terminal_error\":%d,\"ok\":%s}",
+         ticket,event_times[slot],buy?"buy":"sell",sl,next,observed,entry,mark,tp,code,last_error,ok?"true":"false");
+
       PrintFormat("FXBot profit protection ticket=%I64u SL=%f success=%d retcode=%u",
          ticket,next,(int)(ok && g_trade.ResultRetcode()==TRADE_RETCODE_DONE),g_trade.ResultRetcode());
    }
@@ -232,6 +265,7 @@ void SendHeartbeat()
    payload=StringSubstr(payload,0,StringLen(payload)-1)+StringFormat(",\"execution_protocol\":2,\"hedging_supported\":%s,\"exposure_valid\":%s,\"exposure_count\":%d,\"pending_orders\":%d,\"open_stop_risk_usd\":%.8f,\"open_fxbot_volume\":%.8f,\"account_margin_used\":%.8f,\"exposure_observed_at\":%I64d}",
       hedging?"true":"false",exposure_ok?"true":"false",exposure_count,pending,
       exposure_ok?stop_risk:0.0,exposure_ok?open_volume:0.0,exposure_ok?margin_used:0.0,TimeGMT());
+   payload=StringSubstr(payload,0,StringLen(payload)-1)+StringFormat(",\"ea_version\":\"%s\",\"protection_ready\":%s,\"stop_events\":%s}",FXBOT_VERSION,ProtectionReady()?"true":"false",StopEvents(login));
    PostJson("/mt5/heartbeat",payload);
 }
 

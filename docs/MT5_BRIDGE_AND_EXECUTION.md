@@ -172,3 +172,7 @@ When explicitly armed, the existing MT5 execution polling endpoint evaluates a s
 ## v0.130 live candle repair
 
 Every candle cycle uploads the latest 24 completed EURUSD bars before older backfill, then rotates through up to 96 older recent bars in bounded batches, repairing temporary transport gaps by idempotent upsert. Older backfill uses a broker-time anchor instead of a moving shift. Broker clock offset is rounded to a plausible quarter-hour within 90 seconds; unreliable offsets pause ingestion. As with earlier versions, old historical timestamps across broker DST changes may require separate reconciliation; no bar is synthesized. Compile and reattach v0.130 in the existing terminal. The execution protocol and local Python bridge are unchanged.
+
+## EA 0.132 reporting
+
+The EA reports its own version and terminal readiness on the existing demo heartbeat. A legacy heartbeat clears these fields. Up to 24 recent attempts are retransmitted for 120 seconds from memory and deduplicated per account, ticket and UTC second. Terminal restarts, bursts or extended outages can cause gaps. A verified change requires a successful request, MT5 retcode 10009 and immediate readback of the requested stop from the same position. Missing or mismatched readback remains unconfirmed. Successive verified tighter stops for one ticket demonstrate trailing. The dashboard shows the last 20 attempts. Readiness alone does not prove execution.

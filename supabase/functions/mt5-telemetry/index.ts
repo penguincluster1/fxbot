@@ -99,9 +99,32 @@ Deno.serve(async(req:Request)=>{
     exposure_valid:exposureValid,exposure_observed_at:exposureValid?new Date(observed).toISOString():null,
     open_stop_risk_usd:exposureValid?p.open_stop_risk_usd:null,open_fxbot_volume:exposureValid?p.open_fxbot_volume:null,
     account_margin_used:exposureValid?p.account_margin_used:null,pending_orders:exposureValid?p.pending_orders:null};
-  const row={...exposure,user_id:userId,broker:"FBS",platform:"MT5",environment:"demo",account_login:login,broker_server:"FBS-Demo",broker_company:String(p.company??"FBS Markets Inc.").slice(0,120),account_currency:currency,account_balance:balance,account_equity:equity,open_positions:positions,terminal_connected:connected,connection_status:connected?"connected":"error",last_heartbeat_at:new Date().toISOString(),updated_at:new Date().toISOString()};
+  const ea_version=typeof p.ea_version==="string"&&/^\d{1,3}\.\d{3}$/.test(p.ea_version)?p.ea_version:null;
+  const protection_ready=ea_version&&typeof p.protection_ready==="boolean"?connected&&v2&&currency==="USD"&&p.hedging_supported===true&&p.protection_ready:null;
+  const row={ea_version,protection_ready,...exposure,user_id:userId,broker:"FBS",platform:"MT5",environment:"demo",account_login:login,broker_server:"FBS-Demo",broker_company:String(p.company??"FBS Markets Inc.").slice(0,120),account_currency:currency,account_balance:balance,account_equity:equity,open_positions:positions,terminal_connected:connected,connection_status:connected?"connected":"error",last_heartbeat_at:new Date().toISOString(),updated_at:new Date().toISOString()};
   const res=await fetch(`${base}/rest/v1/broker_connections?on_conflict=user_id,broker,platform`,{method:"POST",headers:{"Content-Type":"application/json","apikey":key,"Authorization":`Bearer ${key}`,"Prefer":"resolution=merge-duplicates,return=minimal"},body:JSON.stringify(row)});
   if(!res.ok){console.error("broker_connections upsert failed",res.status,(await res.text()).slice(0,400));return json(502,{error:"database_write_failed"});}
+  // Optional telemetry must never invalidate an otherwise usable heartbeat.
+  if(ea_version&&v2&&currency==="USD"&&Array.isArray(p.stop_events)){
+    const events=[];
+    for(const e of p.stop_events.slice(-24)){
+      if(!e||typeof e.ticket!=="string"||!/^[1-9][0-9]{0,19}$/.test(e.ticket)||
+        !Number.isInteger(e.at)||Math.abs(Date.now()-e.at*1000)>180000||!["buy","sell"].includes(e.side)||
+        ![e.previous_sl,e.requested_sl,e.entry_price,e.mark_price,e.take_profit].every(x=>nonnegative(x)&&x>0)||
+        !nonnegative(e.observed_sl)||![e.retcode,e.terminal_error].every(x=>Number.isInteger(x)&&x>=0&&x<=2147483647)||typeof e.ok!=="boolean")continue;
+      const d=e.side==="buy"?1:-1;
+      if(d*(e.requested_sl-e.previous_sl)<=0||d*(e.requested_sl-e.entry_price)<=0||d*(e.mark_price-e.requested_sl)<=0)continue;
+      const result=!e.ok||e.retcode!==10009?"failed":e.observed_sl===e.requested_sl?"verified":"unconfirmed";
+      events.push({user_id:userId,account_login:login,ea_version,ticket:e.ticket,attempted_at:new Date(e.at*1000).toISOString(),
+        side:e.side,previous_sl:e.previous_sl,requested_sl:e.requested_sl,observed_sl:e.observed_sl||null,
+        entry_price:e.entry_price,mark_price:e.mark_price,take_profit:e.take_profit,retcode:e.retcode,terminal_error:e.terminal_error,result});
+    }
+    if(events.length)try{
+      const saved=await fetch(base+"/rest/v1/fxbot_stop_events?on_conflict=user_id,account_login,attempted_at,ticket",{
+        method:"POST",headers:{"Content-Type":"application/json",apikey:key,Authorization:"Bearer "+key,Prefer:"resolution=ignore-duplicates,return=minimal"},body:JSON.stringify(events)});
+      if(!saved.ok)console.error("stop_event_write_failed",saved.status);
+    }catch{console.error("stop_event_write_unavailable");}
+  }
   // Keep a lightweight equity trail for the server-side daily-loss lockout.
   // At most one snapshot per account per minute; a failed snapshot never weakens execution checks.
   const snapshotCutoff=new Date(Date.now()-60000).toISOString();
